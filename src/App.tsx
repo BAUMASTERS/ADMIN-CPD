@@ -473,7 +473,7 @@ export default function App() {
       setTrackingLoading(true);
       setTrackingError("");
       try {
-        setTrackingRecords(await listDashboardTracking(division));
+        setTrackingRecords(await listDashboardTracking(division, true));
         setToast("Đã làm mới tracking từ Google Sheets.");
       } catch (error) {
         const message = error instanceof Error ? error.message : "Không thể tải dữ liệu tracking.";
@@ -486,7 +486,7 @@ export default function App() {
     }
     if (!isDataModule) return;
     try {
-      setRecords(await listRecords(module, division, hostGroup));
+      setRecords(await listRecords(module, division, hostGroup, true));
       setToast(isBackendEnabled ? "Đã làm mới dữ liệu từ Apps Script." : "Đã làm mới dữ liệu demo.");
     } catch (error) {
       setToast(error instanceof Error ? error.message : "Không thể tải dữ liệu.");
@@ -809,7 +809,7 @@ export default function App() {
         ...editingTracking,
         values: dashboardEditDraft
       }, division);
-      setTrackingRecords(await listDashboardTracking(division));
+      setTrackingRecords(await listDashboardTracking(division, true));
       setEditingTracking(null);
       setToast("Đã cập nhật mục tổng quan.");
     } catch (error) {

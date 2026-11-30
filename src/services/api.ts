@@ -35,6 +35,9 @@ type ApiEnvelope<T> = {
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim() || "";
 const SESSION_KEY = "force-shadow-session";
+const READ_CACHE_TTL_MS = 60_000;
+const readCache = new Map<string, { expiresAt: number; value: unknown }>();
+const inFlightReads = new Map<string, Promise<unknown>>();
 
 export const isBackendEnabled = API_BASE_URL.length > 0;
 
@@ -55,6 +58,7 @@ export function getAdminSession(): AdminSession | null {
 
 export function clearAdminSession() {
   sessionStorage.removeItem(SESSION_KEY);
+  clearReadCache();
 }
 
 export async function checkBackendConnection() {
@@ -94,33 +98,50 @@ export async function logoutAdmin() {
 export async function listBackendRecords(
   module: ModuleKey,
   division: "CPD" | "P&G",
-  hostGroup: string
+  hostGroup: string,
+  forceRefresh = false
 ): Promise<RecordItem[]> {
   const session = requireSession();
-  const result = await callBackend<Array<Omit<RecordItem, "id">>>("adminListRecords", {
-    token: session.token,
-    section: module,
-    hostGroup,
-    division
-  });
-  return result.map(record => ({
-    ...record,
-    id: `${record.sourceId || "record"}:${record.rowNumber}`
-  }));
+  return readThroughCache(
+    `records:${session.token}:${division}:${module}:${hostGroup}`,
+    async () => {
+      const result = await callBackend<Array<Omit<RecordItem, "id">>>("adminListRecords", {
+        token: session.token,
+        section: module,
+        hostGroup,
+        division
+      });
+      return result.map(record => ({
+        ...record,
+        id: `${record.sourceId || "record"}:${record.rowNumber}`
+      }));
+    },
+    forceRefresh
+  );
 }
 
-export async function listDashboardTracking(division: "CPD" | "P&G"): Promise<RecordItem[]> {
+export async function listDashboardTracking(division: "CPD" | "P&G", forceRefresh = false): Promise<RecordItem[]> {
   const session = requireSession();
-  const result = await callBackend<Array<Omit<RecordItem, "id">>>("adminListDashboardTracking", {
-    token: session.token,
-    division
-  });
-  return result.map(record => ({ ...record, id: String(record.rowNumber) }));
+  return readThroughCache(
+    `tracking:${session.token}:${division}`,
+    async () => {
+      const result = await callBackend<Array<Omit<RecordItem, "id">>>("adminListDashboardTracking", {
+        token: session.token,
+        division
+      });
+      return result.map(record => ({ ...record, id: String(record.rowNumber) }));
+    },
+    forceRefresh
+  );
 }
 
-export async function listAdminAccounts(): Promise<BackendAdminAccount[]> {
+export async function listAdminAccounts(forceRefresh = false): Promise<BackendAdminAccount[]> {
   const session = requireSession();
-  return callBackend<BackendAdminAccount[]>("adminListUsers", { token: session.token });
+  return readThroughCache(
+    `accounts:${session.token}`,
+    () => callBackend<BackendAdminAccount[]>("adminListUsers", { token: session.token }),
+    forceRefresh
+  );
 }
 
 export async function createAdminAccount(username: string, password: string): Promise<void> {
@@ -215,7 +236,39 @@ async function callBackend<T>(action: string, payload: Record<string, unknown>):
   });
   if (!envelope.success) throw new Error(envelope.error || "Apps Script request thất bại.");
   if (!("data" in envelope)) throw new Error("Apps Script trả phản hồi không đầy đủ.");
+  if (/^admin(?:CreateUser|SaveUser|DeleteUser|SetUserActive|UpdateOwnProfile|SaveDashboardTracking|SaveRecord|DeleteRecord)$/.test(action)) {
+    clearReadCache();
+  }
   return envelope.data as T;
+}
+
+function readThroughCache<T>(key: string, load: () => Promise<T>, forceRefresh: boolean): Promise<T> {
+  const pending = inFlightReads.get(key);
+  if (pending) return pending as Promise<T>;
+
+  const cached = readCache.get(key);
+  if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
+    return Promise.resolve(cached.value as T);
+  }
+
+  let request: Promise<T>;
+  request = load()
+    .then(value => {
+      if (inFlightReads.get(key) === request) {
+        readCache.set(key, { value, expiresAt: Date.now() + READ_CACHE_TTL_MS });
+      }
+      return value;
+    })
+    .finally(() => {
+      if (inFlightReads.get(key) === request) inFlightReads.delete(key);
+    });
+  inFlightReads.set(key, request);
+  return request;
+}
+
+function clearReadCache() {
+  readCache.clear();
+  inFlightReads.clear();
 }
 
 function requireSession() {

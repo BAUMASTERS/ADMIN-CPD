@@ -43,9 +43,8 @@ const dataByDivision: Record<Division, Record<ModuleKey, RecordItem[]>> = {
 
 const wait = (ms = 180) => new Promise(resolve => setTimeout(resolve, ms));
 
-export async function listRecords(module: ModuleKey, division: Division = "CPD", hostGroup = "ECO ID"): Promise<RecordItem[]> {
-  if (isBackendEnabled) return listBackendRecords(module, division, hostGroup);
-  await wait();
+export async function listRecords(module: ModuleKey, division: Division = "CPD", hostGroup = "ECO ID", forceRefresh = false): Promise<RecordItem[]> {
+  if (isBackendEnabled) return listBackendRecords(module, division, hostGroup, forceRefresh);
   const rows = dataByDivision[division][module];
   const selectedRows = module === "hosts"
     ? rows.filter(item => hostGroup === "ECO ID"
