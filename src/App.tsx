@@ -30,6 +30,7 @@ import { moduleConfig, moduleKeys, type ModuleKey, type RecordItem, type ThemeMo
 type Screen = "dashboard" | ModuleKey | "library" | "admin-users" | "livestream-checking" | "warning-checking";
 type Division = "CPD" | "P&G";
 type CalendarView = "month" | "day";
+type CalendarMode = "daily" | "mega";
 type LibraryItem = { id: string; name: string; division: Division; description: string; updated: string };
 type CalendarSource = { id: string; name: string; color: string };
 type AdminAccount = { username: string; role: AdminRole; active: boolean; name?: string; avatar?: string; provisioned?: boolean };
@@ -64,6 +65,15 @@ function isScheduleSourceVisible(
   if (source) return visibleSourceIds.includes(source.id);
   if (record.sourceId) return visibleSourceIds.includes(record.sourceId);
   return true;
+}
+
+function scheduleSourceId(record: RecordItem) {
+  if (record.sourceId) return record.sourceId;
+  const type = (record.values.type || "").trim();
+  if (/mega/i.test(type) || /^mg$/i.test(type)) return "mega";
+  if (/booking/i.test(type)) return "booking";
+  if (/campaign/i.test(type)) return "campaign";
+  return "web-data";
 }
 
 const initialLibrary: LibraryItem[] = [
@@ -210,9 +220,8 @@ export default function App() {
   const [filterPlatform, setFilterPlatform] = useState("all");
   const [filterBrand, setFilterBrand] = useState("all");
   const [maxHostCodeLength, setMaxHostCodeLength] = useState(6);
-  const [calendarView, setCalendarView] = useState<CalendarView>(() =>
-    window.matchMedia("(max-width: 760px)").matches ? "day" : "month"
-  );
+  const [calendarMode, setCalendarMode] = useState<CalendarMode>("daily");
+  const [calendarView, setCalendarView] = useState<CalendarView>("day");
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [sources, setSources] = useState(initialSources);
   const [visibleSources, setVisibleSources] = useState<string[]>(initialSources.map(source => source.id));
@@ -362,12 +371,17 @@ export default function App() {
     return matchesPlatform && matchesBrand;
   }), [records, query, module, filterPlatform, filterBrand]);
 
-  const scheduleRecords = useMemo(() => records.filter(record =>
+  const calendarModeRecords = useMemo(() => records.filter(record =>
+    calendarMode === "mega"
+      ? scheduleSourceId(record) === "mega"
+      : scheduleSourceId(record) !== "mega"
+  ), [records, calendarMode]);
+  const scheduleRecords = useMemo(() => calendarModeRecords.filter(record =>
     isScheduleSourceVisible(record, sources, visibleSources)
-  ), [records, sources, visibleSources]);
-  const calendarSources = division === "CPD"
-    ? sources
-    : sources.filter(source => source.id !== "web-data");
+  ), [calendarModeRecords, sources, visibleSources]);
+  const calendarSources = sources.filter(source => calendarMode === "mega"
+    ? source.id === "mega"
+    : source.id !== "mega" && (division === "CPD" || source.id !== "web-data"));
   const dailyScheduleRecords = useMemo(() => scheduleRecords.filter(record => {
     const recordDate = parseRecordDate(record.values.date || "", selectedDate.getFullYear());
     if (!recordDate || dateKey(recordDate) !== dateKey(selectedDate)) return false;
@@ -378,12 +392,17 @@ export default function App() {
     return true;
   }).sort((left, right) => (left.values.startTime || "").localeCompare(right.values.startTime || "")),
   [scheduleRecords, selectedDate, filterPlatform, filterBrand]);
-  const dailyRooms = useMemo(() => Array.from(new Set(dailyScheduleRecords.map(record =>
-    `${record.values.studio || "Chưa phân loại"}|${record.values.room || "Chưa xếp phòng"}`
-  ))), [dailyScheduleRecords]);
-
   const activeCount = records.filter(record => /đang hoạt động|online/i.test(record.values.status || "")).length;
-  const rooms = Array.from(new Set(records.map(record => `${record.values.studio || "Chưa phân loại"}|${record.values.room || "Chưa xếp phòng"}`)));
+  const rooms = Array.from(new Set(scheduleRecords.map(record => `${record.values.studio || "Chưa phân loại"}|${record.values.room || "Chưa xếp phòng"}`)));
+  const daysInMonth = new Date(selectedDate.getFullYear(), selectedDate.getMonth() + 1, 0).getDate();
+  const monthStartOffset = (new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1).getDay() + 6) % 7;
+  const calendarMonthCells = Array.from(
+    { length: Math.ceil((monthStartOffset + daysInMonth) / 7) * 7 },
+    (_, index) => {
+      const day = index - monthStartOffset + 1;
+      return day > 0 && day <= daysInMonth ? day : null;
+    }
+  );
   const trackingWeekStart = new Date();
   trackingWeekStart.setHours(0, 0, 0, 0);
   trackingWeekStart.setDate(trackingWeekStart.getDate() + trackingWeekOffset * GANTT_DAYS);
@@ -587,7 +606,7 @@ export default function App() {
   function getRecordsForRoomDay(roomKey: string, day: number) {
     const [studio, room] = roomKey.split("|");
     const targetDate = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), day);
-    return records.filter(record => {
+    return scheduleRecords.filter(record => {
       const recordDate = parseRecordDate(record.values.date || "", targetDate.getFullYear());
       return record.values.studio === studio && record.values.room === room &&
         recordDate !== null && dateKey(recordDate) === dateKey(targetDate);
@@ -597,7 +616,12 @@ export default function App() {
   function getRecordsForDate(date: Date) {
     return scheduleRecords.filter(record => {
       const recordDate = parseRecordDate(record.values.date || "", date.getFullYear());
-      return recordDate && dateKey(recordDate) === dateKey(date);
+      if (!recordDate || dateKey(recordDate) !== dateKey(date)) return false;
+      if (filterPlatform !== "all" &&
+        platformFilterKey(record.values.platform || "") !== filterPlatform) return false;
+      if (filterBrand !== "all" &&
+        (record.values.brand || "").toLocaleLowerCase("vi") !== filterBrand.toLocaleLowerCase("vi")) return false;
+      return true;
     });
   }
 
@@ -961,13 +985,21 @@ export default function App() {
             {module === "schedules" ? (
               <section className="calendar-panel">
                 <div className="calendar-toolbar">
+                  <div className="calendar-mode-switch" role="tablist" aria-label="Loại lịch">
+                    <button className={calendarMode === "daily" ? "selected" : ""} role="tab" aria-selected={calendarMode === "daily"} onClick={() => { setCalendarMode("daily"); setCalendarView("day"); setFilterPlatform("all"); setFilterBrand("all"); }}>
+                      <CalendarDays size={15}/><span>Lịch hằng ngày</span>
+                    </button>
+                    <button className={calendarMode === "mega" ? "selected" : ""} role="tab" aria-selected={calendarMode === "mega"} onClick={() => { setCalendarMode("mega"); setCalendarView("month"); setFilterPlatform("all"); setFilterBrand("all"); }}>
+                      <Database size={15}/><span>Lịch mega</span><small>Phụ</small>
+                    </button>
+                  </div>
                   <div className="calendar-date-control">
                     <div className="calendar-nav">
                       <button className="outline-button" aria-label="Lùi" onClick={() => shiftCalendar(-1)}><ChevronLeft size={17}/></button>
                       <button className="outline-button" aria-label="Tiến" onClick={() => shiftCalendar(1)}><ChevronRight size={17}/></button>
                     </div>
-                    <h2>{formatMonth(selectedDate)}</h2>
-                    <button className="outline-button today-button" onClick={() => { setSelectedDate(new Date()); setCalendarView("month"); }}>Tháng này</button>
+                    <h2>{calendarView === "month" ? formatMonth(selectedDate) : new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(selectedDate)}</h2>
+                    <button className="outline-button today-button" onClick={() => { setSelectedDate(new Date()); setCalendarView("day"); }}>Hôm nay</button>
                   </div>
                   <div className="calendar-view-switch">{(["month", "day"] as CalendarView[]).map(view => <button key={view} className={calendarView === view ? "selected" : ""} onClick={() => setCalendarView(view)}>{view === "month" ? "Tháng" : "Theo ngày"}</button>)}</div>
                 </div>
@@ -978,7 +1010,28 @@ export default function App() {
                   </span>)}</div>
                   <button className="filter-button" onClick={() => setSourceModal(true)}><Plus size={15}/><span>Thêm lịch xem</span></button>
                 </div>
-                {calendarView === "month" ? (
+                {calendarView === "month" && calendarMode === "daily" ? (
+                  <div className="daily-month-view">
+                    <div className="daily-month-summary">
+                      <b>{dailyScheduleRecords.length} phiên trong ngày đang chọn</b>
+                      <span>Chọn ngày bất kỳ để xem lịch theo khung giờ.</span>
+                    </div>
+                    <div className="daily-month-grid">
+                      {["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map(day => <div className="daily-month-weekday" key={day}>{day}</div>)}
+                      {calendarMonthCells.map((day, index) => {
+                        if (!day) return <div className="daily-month-cell empty" key={`empty-${index}`}/>;
+                        const date = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), day);
+                        const events = getRecordsForDate(date);
+                        return <button className={`daily-month-cell ${dateKey(date) === dateKey(selectedDate) ? "selected" : ""} ${dateKey(date) === dateKey(new Date()) ? "today" : ""}`} key={day} onClick={() => { setSelectedDate(date); setCalendarView("day"); }}>
+                          <span className="daily-month-date">{day}</span>
+                          {events.slice(0, 2).map(event => <small key={event.id}><b>{event.values.startTime || "—"}</b> {event.values.brand || "Livestream"}</small>)}
+                          {events.length > 2 && <i>+{events.length - 2} phiên</i>}
+                          {!events.length && <span className="daily-month-empty">—</span>}
+                        </button>;
+                      })}
+                    </div>
+                  </div>
+                ) : calendarView === "month" ? (
                   <div className="room-schedule-scroll">
                     <div className="room-schedule-grid" style={{ gridTemplateColumns: `190px repeat(${new Date(selectedDate.getFullYear(), selectedDate.getMonth() + 1, 0).getDate()}, minmax(52px, 1fr))` }}>
                       <div className="room-grid-corner">STUDIO / PHÒNG</div>
@@ -1007,21 +1060,26 @@ export default function App() {
                     </div>
                   </div>
                 ) : (
-                  <div className="daily-room-list">
-                    <div className="daily-date-heading"><button className="outline-button" aria-label="Ngày trước" onClick={() => shiftCalendar(-1)}><ChevronLeft size={16}/></button><b>{new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(selectedDate)}</b><button className="outline-button" aria-label="Ngày sau" onClick={() => shiftCalendar(1)}><ChevronRight size={16}/></button></div>
+                  <div className="daily-agenda">
+                    <div className="daily-agenda-summary"><b>{dailyScheduleRecords.length} phiên live</b><span>{calendarMode === "daily" ? "Lịch hằng ngày" : "Lịch mega"}</span></div>
                     <div className="calendar-record-filters">
                       <label><span>Sàn</span><select value={filterPlatform} onChange={event => setFilterPlatform(event.target.value)}><option value="all">Tất cả sàn</option><option value="TTS">TTS</option><option value="SHP">SHP</option></select></label>
                       <label><span>Brand</span><select value={filterBrand} onChange={event => setFilterBrand(event.target.value)}><option value="all">Tất cả brand</option>{recordBrands.map(brand => <option key={brand} value={brand}>{brand}</option>)}</select></label>
                     </div>
-                    {dailyRooms.map(roomKey => {
-                      const [studio, room] = roomKey.split("|");
-                      const events = dailyScheduleRecords.filter(record =>
-                        (record.values.studio || "Chưa phân loại") === studio &&
-                        (record.values.room || "Chưa xếp phòng") === room
-                      );
-                      if (!events.length) return null;
-                      return <article className="daily-room-card" key={roomKey}><div><small>{studio}</small><b>{room}</b></div><div className="daily-room-events">{events.map(event => <button key={event.id} onClick={() => openEdit(event)}><b>{event.values.startTime}–{event.values.endTime}</b><span>{[event.values.platform, event.values.brand, [event.values.host, event.values.pic, event.values.hostEco, event.values.douHost, event.values.kolLive].filter(Boolean).join(" / ")].filter(Boolean).join(" · ") || "Chưa gán host"}</span><i className={statusClass(event.values.status)}>{event.values.status || "Chưa cập nhật"}</i></button>)}</div></article>;
-                    })}
+                    <div className="daily-agenda-list">
+                      {dailyScheduleRecords.map(event => {
+                        const hostNames = [event.values.host, event.values.pic, event.values.hostEco, event.values.douHost, event.values.kolLive].filter(Boolean);
+                        return <button className="daily-agenda-event" key={event.id} onClick={() => openEdit(event)}>
+                          <span className="daily-event-time"><b>{event.values.startTime || "—"}</b><small>{event.values.endTime || ""}</small></span>
+                          <span className="daily-event-details">
+                            <span className="daily-event-heading"><i className={`platform-tag ${platformFilterKey(event.values.platform || "").toLowerCase()}`}>{event.values.platform || "Sàn"}</i><b>{event.values.brand || "Livestream"}</b></span>
+                            <small>{hostNames.length ? hostNames.join(" · ") : "Chưa phân công host"}{event.values.room ? ` · ${event.values.room}` : ""}</small>
+                          </span>
+                          <span className={statusClass(event.values.status)}>{event.values.status || "Chưa cập nhật"}</span>
+                          <Pencil size={15}/>
+                        </button>;
+                      })}
+                    </div>
                     {!dailyScheduleRecords.length && <div className="empty-state"><CalendarDays size={25}/><b>Không có lịch trong ngày</b><span>Thử chọn ngày khác hoặc đổi bộ lọc.</span></div>}
                   </div>
                 )}
