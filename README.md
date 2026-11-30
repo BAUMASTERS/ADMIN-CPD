@@ -22,6 +22,7 @@ Frontend React/Vite là giao diện quản trị; Apps Script chỉ chứa backe
 - Chọn division CPD/P&G; dữ liệu mẫu tách biệt theo division.
 - Lịch live có chế độ xem theo tháng hoặc ngày (không có chế độ tuần); danh sách lịch xem có thể thêm/bỏ. Theo ngày có bộ lọc brand/sàn, mặc định là tất cả. CPD đọc cả lịch từ `WEB_DATA` trong workbook chính và lịch mega; P&G dùng lịch mega.
 - Background và Title có bộ lọc brand/sàn. Background chỉ sửa record hiện có; nút Background mở thẳng thư mục Drive `1V6Tf1TBKbll-lC8oE2ynatlP4PAX2QLd`, không upload tự động.
+- Title và Background không hiển thị thẻ tổng số/trạng thái không hữu ích; danh sách giữ bộ lọc và nội dung thao tác chính. Sheet `TITLE` có hàng tiêu đề ở dòng 1 nên dữ liệu bắt đầu từ dòng 2.
 - Title chỉ sửa title và các tùy chọn ghép trên record có sẵn; không tạo/xóa, không sửa sàn/thương hiệu. TTS được kiểm tra tối đa 32 ký tự sau khi ghép `[mã host]_[hh]_[dd/mm]_title`, dùng mã host dài nhất hiện có. Shopee chặn các cụm cụ thể được liệt kê trong giao diện; nội dung nhạy cảm, hàng cấm, bản quyền và thông tin sai lệch vẫn cần kiểm tra thủ công.
 - Mã host có lựa chọn ECO/BAS và CRUD dữ liệu mẫu.
 - Thư viện có xem theo division; quyền thêm/sửa/xóa chỉ mô phỏng role Superadmin trong giao diện.

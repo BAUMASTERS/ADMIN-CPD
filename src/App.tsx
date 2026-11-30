@@ -952,11 +952,11 @@ export default function App() {
           </div>}
 
           {isDataModule && <>
-            <section className="metric-row">
+            {module !== "titles" && module !== "backgrounds" && <section className="metric-row">
               <div className="metric-card"><span className="metric-icon"><Database size={18}/></span><span><small>{`Tổng ${config.singular}`}</small><b>{records.length}</b></span></div>
               <div className="metric-card"><span className="metric-icon metric-icon-green"><Check size={18}/></span><span><small>Đang hoạt động</small><b>{activeCount}</b></span></div>
               {!isBackendEnabled && <div className="metric-note"><span className="note-icon"><Command size={17}/></span><span><b>{division} workspace</b><small>Dữ liệu demo · chưa kết nối Sheets</small></span></div>}
-            </section>
+            </section>}
 
             {module === "schedules" ? (
               <section className="calendar-panel">

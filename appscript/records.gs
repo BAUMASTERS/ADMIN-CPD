@@ -10,7 +10,7 @@ function adminListRecords(token, section, hostGroup, division) {
     const sheetName = section === 'backgrounds' ? 'BG' : 'TITLE';
     const sheet = requireSheet_(spreadsheet, sheetName);
     const lastRow = sheet.getLastRow();
-    const firstDataRow = section === 'backgrounds' ? 2 : 1;
+    const firstDataRow = 2;
     if (lastRow < firstDataRow) return [];
     const rows = sheet.getRange(firstDataRow, 1, lastRow - firstDataRow + 1, 8).getDisplayValues();
     return rows.map((row, index) => ({
@@ -263,7 +263,7 @@ function saveTitleRecord_(spreadsheet, record) {
       throw new Error('Các tùy chọn tiền tố chỉ nhận giá trị 0 hoặc 1.');
     }
   });
-  const rowNumber = getTargetRow_(sheet, record, 8, 1, 1);
+  const rowNumber = getTargetRow_(sheet, record, 8, 1, 2);
   const row = sheet.getRange(rowNumber, 1, 1, 8).getDisplayValues()[0];
   const currentValues = {
     platform: row[0] || '',
