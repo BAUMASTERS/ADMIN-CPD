@@ -32,7 +32,6 @@ type Division = "CPD" | "P&G";
 type CalendarView = "month" | "day";
 type CalendarMode = "daily" | "mega";
 type LibraryItem = { id: string; name: string; division: Division; description: string; updated: string };
-type CalendarSource = { id: string; name: string; color: string };
 type AdminAccount = { username: string; role: AdminRole; active: boolean; name?: string; avatar?: string; provisioned?: boolean };
 type GanttItem = { record: RecordItem; startDay: number; durationDays: number };
 type DashboardEditDraft = { status: string; content: string; startDate: string; endDate: string };
@@ -47,26 +46,6 @@ const icons = {
   hosts: Users
 };
 
-const initialSources: CalendarSource[] = [
-  { id: "web-data", name: "WEB_DATA", color: "var(--ice-blue)" },
-  { id: "mega", name: "Lịch mega", color: "var(--ice-blue)" },
-  { id: "booking", name: "Booking host", color: "var(--accent)" },
-  { id: "campaign", name: "Lịch campaign", color: "var(--amber)" }
-];
-
-function isScheduleSourceVisible(
-  record: RecordItem,
-  sources: CalendarSource[],
-  visibleSourceIds: string[]
-) {
-  const sourceName = record.values.type || "Lịch mega";
-  const source = sources.find(item => item.name === sourceName) ||
-    initialSources.find(item => item.name === sourceName);
-  if (source) return visibleSourceIds.includes(source.id);
-  if (record.sourceId) return visibleSourceIds.includes(record.sourceId);
-  return true;
-}
-
 function scheduleSourceId(record: RecordItem) {
   if (record.sourceId) return record.sourceId;
   const type = (record.values.type || "").trim();
@@ -74,6 +53,10 @@ function scheduleSourceId(record: RecordItem) {
   if (/booking/i.test(type)) return "booking";
   if (/campaign/i.test(type)) return "campaign";
   return "web-data";
+}
+
+function isScheduleKept(record: RecordItem) {
+  return /^(true|1|yes|y|keep|kept|x|giữ|giu)$/i.test((record.values.isKeep || "").trim());
 }
 
 const initialLibrary: LibraryItem[] = [
@@ -222,11 +205,8 @@ export default function App() {
   const [maxHostCodeLength, setMaxHostCodeLength] = useState(6);
   const [calendarMode, setCalendarMode] = useState<CalendarMode>("daily");
   const [calendarView, setCalendarView] = useState<CalendarView>("day");
+  const [keepFilter, setKeepFilter] = useState<"keep" | "all" | "notKeep">("keep");
   const [selectedDate, setSelectedDate] = useState(() => new Date());
-  const [sources, setSources] = useState(initialSources);
-  const [visibleSources, setVisibleSources] = useState<string[]>(initialSources.map(source => source.id));
-  const [sourceModal, setSourceModal] = useState(false);
-  const [sourceName, setSourceName] = useState("");
   const [library, setLibrary] = useState(initialLibrary);
   const [libraryFilter, setLibraryFilter] = useState<"all" | Division>("all");
   const [libraryModal, setLibraryModal] = useState(false);
@@ -377,11 +357,9 @@ export default function App() {
       : scheduleSourceId(record) !== "mega"
   ), [records, calendarMode]);
   const scheduleRecords = useMemo(() => calendarModeRecords.filter(record =>
-    isScheduleSourceVisible(record, sources, visibleSources)
-  ), [calendarModeRecords, sources, visibleSources]);
-  const calendarSources = sources.filter(source => calendarMode === "mega"
-    ? source.id === "mega"
-    : source.id !== "mega" && (division === "CPD" || source.id !== "web-data"));
+    keepFilter === "all" ||
+    (keepFilter === "keep" ? isScheduleKept(record) : !isScheduleKept(record))
+  ), [calendarModeRecords, keepFilter]);
   const dailyScheduleRecords = useMemo(() => scheduleRecords.filter(record => {
     const recordDate = parseRecordDate(record.values.date || "", selectedDate.getFullYear());
     if (!recordDate || dateKey(recordDate) !== dateKey(selectedDate)) return false;
@@ -547,7 +525,10 @@ export default function App() {
       }
     }
     setEditing(record);
-    setFormValues({ ...record.values });
+    setFormValues({
+      ...record.values,
+      ...(module === "schedules" ? { isKeep: isScheduleKept(record) ? "TRUE" : "FALSE" } : {})
+    });
     setFormOpen(true);
   }
 
@@ -623,32 +604,6 @@ export default function App() {
         (record.values.brand || "").toLocaleLowerCase("vi") !== filterBrand.toLocaleLowerCase("vi")) return false;
       return true;
     });
-  }
-
-  function toggleSource(id: string) {
-    setVisibleSources(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]);
-  }
-
-  function addSource(event: FormEvent) {
-    event.preventDefault();
-    const name = sourceName.trim();
-    if (!name) return;
-    if (sources.some(source => source.name.toLocaleLowerCase("vi") === name.toLocaleLowerCase("vi"))) {
-      setToast("Lịch này đã có trong danh sách.");
-      return;
-    }
-    const id = `custom-${Date.now()}`;
-    setSources(current => [...current, { id, name, color: "var(--amber)" }]);
-    setVisibleSources(current => [...current, id]);
-    setSourceName("");
-    setSourceModal(false);
-    setToast("Đã thêm lịch vào danh sách xem (demo).");
-  }
-
-  function removeSource(id: string) {
-    setSources(current => current.filter(source => source.id !== id));
-    setVisibleSources(current => current.filter(sourceId => sourceId !== id));
-    setToast("Đã bỏ lịch khỏi danh sách xem (demo).");
   }
 
   function saveLibraryItem(event: FormEvent) {
@@ -976,7 +931,7 @@ export default function App() {
           </div>}
 
           {isDataModule && <>
-            {module !== "titles" && module !== "backgrounds" && <section className="metric-row">
+            {module === "hosts" && <section className="metric-row">
               <div className="metric-card"><span className="metric-icon"><Database size={18}/></span><span><small>{`Tổng ${config.singular}`}</small><b>{records.length}</b></span></div>
               <div className="metric-card"><span className="metric-icon metric-icon-green"><Check size={18}/></span><span><small>Đang hoạt động</small><b>{activeCount}</b></span></div>
               {!isBackendEnabled && <div className="metric-note"><span className="note-icon"><Command size={17}/></span><span><b>{division} workspace</b><small>Dữ liệu demo · chưa kết nối Sheets</small></span></div>}
@@ -985,12 +940,15 @@ export default function App() {
             {module === "schedules" ? (
               <section className="calendar-panel">
                 <div className="calendar-toolbar">
-                  <div className="calendar-mode-switch" role="tablist" aria-label="Loại lịch">
-                    <button className={calendarMode === "daily" ? "selected" : ""} role="tab" aria-selected={calendarMode === "daily"} onClick={() => { setCalendarMode("daily"); setCalendarView("day"); setFilterPlatform("all"); setFilterBrand("all"); }}>
-                      <CalendarDays size={15}/><span>Lịch hằng ngày</span>
+                  <div className="calendar-mode-switch" role="tablist" aria-label="Chế độ xem lịch">
+                    <button className={calendarMode === "daily" && calendarView === "day" ? "selected" : ""} role="tab" aria-selected={calendarMode === "daily" && calendarView === "day"} onClick={() => { setCalendarMode("daily"); setCalendarView("day"); setFilterPlatform("all"); setFilterBrand("all"); }}>
+                      <CalendarDays size={15}/><span>Lịch ngày</span>
+                    </button>
+                    <button className={calendarMode === "daily" && calendarView === "month" ? "selected" : ""} role="tab" aria-selected={calendarMode === "daily" && calendarView === "month"} onClick={() => { setCalendarMode("daily"); setCalendarView("month"); setFilterPlatform("all"); setFilterBrand("all"); }}>
+                      <CalendarDays size={15}/><span>Lịch tháng</span>
                     </button>
                     <button className={calendarMode === "mega" ? "selected" : ""} role="tab" aria-selected={calendarMode === "mega"} onClick={() => { setCalendarMode("mega"); setCalendarView("month"); setFilterPlatform("all"); setFilterBrand("all"); }}>
-                      <Database size={15}/><span>Lịch mega</span><small>Phụ</small>
+                      <Database size={15}/><span>Lịch mega</span>
                     </button>
                   </div>
                   <div className="calendar-date-control">
@@ -1001,19 +959,12 @@ export default function App() {
                     <h2>{calendarView === "month" ? formatMonth(selectedDate) : new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(selectedDate)}</h2>
                     <button className="outline-button today-button" onClick={() => { setSelectedDate(new Date()); setCalendarView("day"); }}>Hôm nay</button>
                   </div>
-                  <div className="calendar-view-switch">{(["month", "day"] as CalendarView[]).map(view => <button key={view} className={calendarView === view ? "selected" : ""} onClick={() => setCalendarView(view)}>{view === "month" ? "Tháng" : "Theo ngày"}</button>)}</div>
-                </div>
-                <div className="calendar-source-row">
-                  <div className="calendar-source-list">{calendarSources.map(source => <span className="calendar-source-chip" key={source.id}>
-                    <button className={!visibleSources.includes(source.id) ? "source-hidden" : ""} onClick={() => toggleSource(source.id)}><i style={{ background: source.color }}/>{source.name}</button>
-                    <button className="source-remove" onClick={() => removeSource(source.id)} aria-label={`Bỏ ${source.name}`}><X size={12}/></button>
-                  </span>)}</div>
-                  <button className="filter-button" onClick={() => setSourceModal(true)}><Plus size={15}/><span>Thêm lịch xem</span></button>
+                  <label className="keep-filter-control"><span>ISKEEP</span><select aria-label="Lọc phiên theo ISKEEP" value={keepFilter} onChange={event => setKeepFilter(event.target.value as "keep" | "all" | "notKeep")}><option value="keep">Chỉ Keep</option><option value="all">Tất cả phiên</option><option value="notKeep">Chưa Keep</option></select></label>
                 </div>
                 {calendarView === "month" && calendarMode === "daily" ? (
                   <div className="daily-month-view">
                     <div className="daily-month-summary">
-                      <b>{dailyScheduleRecords.length} phiên trong ngày đang chọn</b>
+                      <b>{dailyScheduleRecords.length} phiên {keepFilter === "keep" ? "Keep" : keepFilter === "notKeep" ? "chưa Keep" : ""} trong ngày đang chọn</b>
                       <span>Chọn ngày bất kỳ để xem lịch theo khung giờ.</span>
                     </div>
                     <div className="daily-month-grid">
@@ -1048,9 +999,7 @@ export default function App() {
                           <div className="room-grid-label"><small>{studio}</small><b>{room}</b></div>
                           {Array.from({ length: new Date(selectedDate.getFullYear(), selectedDate.getMonth() + 1, 0).getDate() }, (_, index) => {
                             const day = index + 1;
-                            const events = getRecordsForRoomDay(roomKey, day).filter(event =>
-                              isScheduleSourceVisible(event, sources, visibleSources)
-                            );
+                            const events = getRecordsForRoomDay(roomKey, day);
                             return <div className="room-grid-cell" key={`${roomKey}-${day}`}>
                               {events.map(event => <button key={event.id} className={`room-booking ${/đang live/i.test(event.values.status || "") ? "booking-live" : ""}`} title={`${event.values.brand} · ${event.values.startTime}–${event.values.endTime}`} onClick={() => openEdit(event)}>{event.values.brand}</button>)}
                             </div>;
@@ -1061,7 +1010,7 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="daily-agenda">
-                    <div className="daily-agenda-summary"><b>{dailyScheduleRecords.length} phiên live</b><span>{calendarMode === "daily" ? "Lịch hằng ngày" : "Lịch mega"}</span></div>
+                    <div className="daily-agenda-summary"><b>{dailyScheduleRecords.length} phiên {keepFilter === "keep" ? "Keep" : keepFilter === "notKeep" ? "chưa Keep" : "live"}</b></div>
                     <div className="calendar-record-filters">
                       <label><span>Sàn</span><select value={filterPlatform} onChange={event => setFilterPlatform(event.target.value)}><option value="all">Tất cả sàn</option><option value="TTS">TTS</option><option value="SHP">SHP</option></select></label>
                       <label><span>Brand</span><select value={filterBrand} onChange={event => setFilterBrand(event.target.value)}><option value="all">Tất cả brand</option>{recordBrands.map(brand => <option key={brand} value={brand}>{brand}</option>)}</select></label>
@@ -1072,7 +1021,7 @@ export default function App() {
                         return <button className="daily-agenda-event" key={event.id} onClick={() => openEdit(event)}>
                           <span className="daily-event-time"><b>{event.values.startTime || "—"}</b><small>{event.values.endTime || ""}</small></span>
                           <span className="daily-event-details">
-                            <span className="daily-event-heading"><i className={`platform-tag ${platformFilterKey(event.values.platform || "").toLowerCase()}`}>{event.values.platform || "Sàn"}</i><b>{event.values.brand || "Livestream"}</b></span>
+                            <span className="daily-event-heading"><i className={`platform-tag ${platformFilterKey(event.values.platform || "").toLowerCase()}`}>{event.values.platform || "Sàn"}</i><b>{event.values.brand || "Livestream"}</b><span className={`keep-pill ${isScheduleKept(event) ? "keep-active" : ""}`}>{isScheduleKept(event) ? "KEEP" : "KHÔNG KEEP"}</span></span>
                             <small>{hostNames.length ? hostNames.join(" · ") : "Chưa phân công host"}{event.values.room ? ` · ${event.values.room}` : ""}</small>
                           </span>
                           <span className={statusClass(event.values.status)}>{event.values.status || "Chưa cập nhật"}</span>
@@ -1190,7 +1139,7 @@ export default function App() {
             {config.fields.filter(field => (field.group || "Thông tin") === group).map(field => <label className={`form-field ${field.type === "textarea" ? "field-full" : ""}`} key={field.key}>
               <span>{field.label}{field.required && <i> *</i>}</span>
               {field.type === "textarea" ? <textarea required={field.required} value={formValues[field.key] || ""} placeholder={field.hint || ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}/> :
-                field.type === "select" ? <select required={field.required} value={formValues[field.key] ?? field.options?.[0] ?? ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}>{field.options?.map(option => <option key={option} value={option}>{field.key.endsWith("Flag") ? (option === "1" ? "Có" : "Không") : option}</option>)}</select> :
+                field.type === "select" ? <select required={field.required} value={formValues[field.key] ?? field.options?.[0] ?? ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}>{field.options?.map(option => <option key={option} value={option}>{field.key === "isKeep" ? (option === "TRUE" ? "Giữ phiên" : "Không giữ") : field.key.endsWith("Flag") ? (option === "1" ? "Có" : "Không") : option}</option>)}</select> :
                   <input type={field.type === "time" ? "time" : "text"} required={field.required} value={formValues[field.key] || ""} placeholder={field.hint || ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}/>}
               {field.hint && <small>{field.hint}</small>}
             </label>)}
@@ -1205,12 +1154,6 @@ export default function App() {
           </div>}
         </div>
         <div className="form-footer"><button type="button" className="outline-button" onClick={() => setFormOpen(false)}>Hủy</button><button className="create-button" disabled={saving}><Check size={16}/>{saving ? "Đang lưu..." : "Lưu thay đổi"}</button></div>
-      </form></div>}
-
-      {sourceModal && <div className="form-overlay"><form className="small-modal" onSubmit={addSource}>
-        <div className="form-header"><div><h2>Thêm lịch vào danh sách xem</h2><p>Thêm nguồn lịch để bật/tắt trên màn hình lịch.</p></div><button type="button" className="icon-button" onClick={() => setSourceModal(false)} aria-label="Đóng"><X/></button></div>
-        <div className="form-content"><label className="form-field"><span>Tên lịch</span><input autoFocus required value={sourceName} placeholder="Ví dụ: Lịch booking host" onChange={event => setSourceName(event.target.value)}/></label></div>
-        <div className="form-footer"><button type="button" className="outline-button" onClick={() => setSourceModal(false)}>Hủy</button><button className="create-button"><Plus size={16}/> Thêm lịch</button></div>
       </form></div>}
 
       {libraryModal && <div className="form-overlay"><form className="small-modal" onSubmit={saveLibraryItem}>

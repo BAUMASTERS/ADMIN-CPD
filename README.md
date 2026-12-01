@@ -20,7 +20,7 @@ Frontend React/Vite là giao diện quản trị; Apps Script chỉ chứa backe
 - Bản mobile ưu tiên thao tác nhanh một tay, thanh điều hướng dưới và biểu đồ Gantt cuộn ngang.
 - Chỉ có chế độ Sáng/Tối, chuyển bằng một nút; màu nhấn ice blue ở sáng và burgundy ở tối.
 - Chọn division CPD/P&G; dữ liệu mẫu tách biệt theo division.
-- Lịch live tách thành Lịch hằng ngày (mặc định) và Lịch mega (phụ); mỗi lịch có chế độ xem theo tháng hoặc ngày, không có chế độ tuần. Danh sách lịch xem có thể thêm/bỏ. Lịch hằng ngày có bộ lọc brand/sàn áp dụng cho cả lịch tháng và danh sách theo ngày, mặc định là tất cả. CPD đọc lịch hằng ngày từ `WEB_DATA` trong workbook chính; lịch mega được mở riêng. P&G dùng lịch mega.
+- Lịch live có ba chế độ trong cùng một thanh chọn: Lịch ngày (mặc định), Lịch tháng và Lịch mega. CPD đọc lịch hằng ngày từ `WEB_DATA` trong workbook chính; lịch mega được mở riêng. Lịch mặc định chỉ hiển thị phiên có `ISKEEP` bật; có bộ lọc để xem tất cả hoặc chỉ phiên chưa Keep. Bộ lọc brand/sàn áp dụng cho cả lịch ngày và tháng.
 - Kết quả đọc từ Apps Script được cache trong bộ nhớ trình duyệt tối đa 60 giây để chuyển mục nhanh hơn; nút Làm mới luôn tải lại và thao tác ghi sẽ vô hiệu cache. Dữ liệu demo không chờ giả lập khi đọc.
 - Background và Title có bộ lọc brand/sàn. Background chỉ sửa record hiện có; nút Background mở thẳng thư mục Drive `1V6Tf1TBKbll-lC8oE2ynatlP4PAX2QLd`, không upload tự động.
 - Title và Background không hiển thị thẻ tổng số/trạng thái không hữu ích; danh sách giữ bộ lọc và nội dung thao tác chính. Sheet `TITLE` có hàng tiêu đề ở dòng 1 nên dữ liệu bắt đầu từ dòng 2.
@@ -48,7 +48,7 @@ Backend giới hạn thử mật khẩu sai theo tài khoản và phiên token t
 
 ## Quyền dữ liệu
 
-- Lịch `WEB_DATA` chỉ dành cho CPD; lịch mega dùng chung CPD/P&G. Các lịch chỉ sửa Host, Đa host, Host ECO, phòng live, trạng thái và ISKEEP. Không thể tạo hoặc xóa lịch; các trường định danh phải giữ nguyên.
+- Lịch `WEB_DATA` chỉ dành cho CPD; lịch mega dùng chung CPD/P&G. Các lịch chỉ sửa Host, Đa host, Host ECO, phòng live, trạng thái và ISKEEP. Không thể tạo hoặc xóa lịch; các trường định danh phải giữ nguyên. Màn hình lịch mặc định lọc các dòng có `ISKEEP` là true/1/yes/keep; có thể chuyển bộ lọc để xem toàn bộ hoặc các dòng chưa Keep.
 - Background: chỉ sửa record hiện có; không thể thêm/xóa record riêng.
 - Title: chỉ sửa title và các tùy chọn ghép trên record có sẵn; không thể thêm hoặc xóa. Sàn và thương hiệu được giữ nguyên.
 - Host: có thể tạo, sửa, xóa. ECO dùng sheet `ECO ID` cột C:D; BAS dùng sheet `CPD ID` cột B:C.

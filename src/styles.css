@@ -785,6 +785,60 @@ body{background:var(--bg)}
   .calendar-source-row{gap:8px}
 }
 
+.calendar-toolbar{grid-template-columns:minmax(0,1fr) auto}
+.calendar-date-control{justify-content:flex-start}
+.calendar-mode-switch{grid-column:1/-1}
+.calendar-record-filters{grid-template-columns:repeat(3,minmax(0,1fr))}
+.keep-filter-control{
+  grid-column:2;
+  grid-row:2;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding:4px 10px 4px 12px;
+  border:1px solid var(--border);
+  border-radius:11px;
+  background:var(--surface-2);
+  color:var(--muted);
+  font-size:9px;
+  font-weight:700;
+}
+.keep-filter-control select{
+  min-width:112px;
+  height:32px;
+  border:0;
+  outline:0;
+  background:transparent;
+  color:var(--text);
+  font-size:10px;
+}
+.keep-pill{
+  flex:none;
+  padding:3px 6px;
+  border:1px solid var(--border);
+  border-radius:999px;
+  color:var(--muted);
+  font-size:7px;
+  font-style:normal;
+  font-weight:800;
+  letter-spacing:.35px;
+  white-space:nowrap;
+}
+.keep-pill.keep-active{
+  border-color:color-mix(in srgb,var(--green) 25%,var(--border));
+  background:color-mix(in srgb,var(--green) 12%,var(--surface));
+  color:var(--green);
+}
+@media(max-width:760px){
+  .calendar-mode-switch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .calendar-mode-switch button{min-width:0;padding:0 5px;font-size:9px}
+  .calendar-mode-switch button svg{width:13px;flex:none}
+  .keep-filter-control{width:100%;justify-content:space-between}
+  .keep-filter-control select{flex:1}
+  .calendar-record-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .daily-event-heading{flex-wrap:wrap}
+}
+
 :root{
   --bg:#100c10;
   --surface:#191319;
@@ -1004,6 +1058,7 @@ body{
   .data-panel .panel-heading .filters .select-wrap select{min-width:0}
   .calendar-toolbar{display:flex;align-items:stretch;flex-direction:column}
   .calendar-date-control{display:flex;width:100%;min-width:0;gap:6px}
+  .calendar-date-control .today-button{min-width:72px;font-size:10px}
   .calendar-date-control h2{
     min-width:0;
     flex:1;
