@@ -104,8 +104,10 @@ function compareScheduleRecords(left: RecordItem, right: RecordItem, year: numbe
 function groupScheduleKeepSessions(records: RecordItem[], year: number): ScheduleSessionGroup[] {
   const groups = new Map<string, RecordItem[]>();
   records.forEach(record => {
+    const recordDate = parseRecordDate(record.values.date || "", year);
     const key = [
       record.sourceId || "schedule",
+      recordDate ? dateKey(recordDate) : record.values.date || "",
       platformFilterKey(record.values.platform || ""),
       brandFilterKey(record.values.brand || "")
     ].join("|");
@@ -138,14 +140,7 @@ function groupScheduleKeepSessions(records: RecordItem[], year: number): Schedul
         if (!lastDate || !nextDate) break;
 
         const isSameDay = dateKey(lastDate) === dateKey(nextDate);
-        const lastStartMinutes = scheduleTimeMinutes(last.values.startTime || "");
-        const lastEndMinutes = scheduleTimeMinutes(last.values.endTime || "");
-        const isOvernight = lastStartMinutes !== null && lastEndMinutes !== null &&
-          lastStartMinutes > lastEndMinutes;
-        const isContinuous = (isSameDay && last.values.endTime === next.values.startTime) ||
-          (last.values.endTime === "00:00" && next.values.startTime === "00:00" && !isSameDay) ||
-          (!isSameDay && isOvernight && last.values.endTime === next.values.startTime) ||
-          (!isSameDay && last.values.endTime === "24:00" && next.values.startTime === "00:00");
+        const isContinuous = isSameDay && last.values.endTime === next.values.startTime;
         if (!isContinuous) break;
 
         chain.push(next);
@@ -181,33 +176,16 @@ function createScheduleSessionGroup(records: RecordItem[]): ScheduleSessionGroup
   };
 }
 
-function splitHostNames(value: string | undefined) {
-  return (value || "")
+function getScheduleHostNames(record: RecordItem) {
+  const isEco = (record.values.pic || "").trim().toUpperCase() === "ECO";
+  const fields = isEco
+    ? [record.values.hostEco, record.values.host, record.values.douHost]
+    : [record.values.host, record.values.douHost, record.values.hostEco];
+  const names = fields.flatMap(value => (value || "")
     .split(/\t|\+|,|;|\||\n|\s{2,}/)
     .map(name => name.trim())
-    .filter(name => name && name.toUpperCase() !== "X");
-}
-
-function getSessionHosts(records: RecordItem[]) {
-  const bas = new Map<string, string>();
-  const eco = new Map<string, string>();
-  const addNames = (target: Map<string, string>, value: string | undefined) => {
-    splitHostNames(value).forEach(name => target.set(name.toLocaleLowerCase("vi"), name));
-  };
-
-  records.forEach(record => {
-    const pic = (record.values.pic || "").trim().toUpperCase();
-    const host = record.values.host;
-    const ecoHost = record.values.hostEco;
-    if (pic === "ECO") {
-      addNames(eco, splitHostNames(ecoHost).length ? ecoHost : host || record.values.douHost);
-    } else {
-      addNames(bas, host);
-      addNames(eco, ecoHost);
-    }
-  });
-
-  return { bas: [...bas.values()], eco: [...eco.values()] };
+    .filter(name => name && name.toUpperCase() !== "X"));
+  return [...new Map(names.map(name => [name.toLocaleLowerCase("vi"), name])).values()].join(" · ");
 }
 
 const initialLibrary: LibraryItem[] = [
@@ -697,9 +675,6 @@ export default function App() {
     }
     const editableValues = { ...record.values };
     if (module === "schedules") {
-      delete editableValues.host;
-      delete editableValues.douHost;
-      delete editableValues.hostEco;
       if (isScheduleCancelled(record)) editableValues.status = "cancel";
     }
     setEditing(record);
@@ -1190,7 +1165,6 @@ export default function App() {
                     </div>
                     <div className="daily-session-grid">
                       {dailySessionGroups.map(group => {
-                        const hosts = getSessionHosts(group.records);
                         const platform = platformFilterKey(group.platform);
                         const kept = group.records.some(isScheduleKept);
                         return <article className="live-session-card" key={group.id}>
@@ -1199,20 +1173,18 @@ export default function App() {
                               <i className={`platform-tag ${platform.toLowerCase()}`}>{platform}</i>
                               <b>{displayBrandName(group.brand) || "Livestream"} <span>Live</span></b>
                               {kept && <em className="keep-mark">KEEP</em>}
+                              <small className="live-session-date">{group.date}</small>
                             </div>
                             <div className="live-session-range">
                               <b>{group.startTime || "—"}</b><span>–</span><b>{group.endTime || "—"}</b>
                               {group.date !== group.endDate && <small>{group.date} → {group.endDate}</small>}
                             </div>
                           </header>
-                          <div className="live-session-hosts">
-                            <div><small>BAS</small><span>{hosts.bas.length ? hosts.bas.join(" · ") : "—"}</span></div>
-                            <div><small>ECO</small><span>{hosts.eco.length ? hosts.eco.join(" · ") : "—"}</span></div>
-                          </div>
                           <div className="live-session-slots">
                             {group.records.map(record => (
                               <button type="button" className={`live-session-slot ${isScheduleCancelled(record) ? "cancelled" : ""}`} key={record.id} onClick={() => openEdit(record)}>
                                 <span className="live-session-slot-time">{record.values.startTime || "—"} – {record.values.endTime || "—"}</span>
+                                <span className="live-session-slot-host">{getScheduleHostNames(record) || "Chưa thêm host"}</span>
                                 <span className="live-session-slot-meta">
                                   {isScheduleKept(record) && <em className="keep-mark">KEEP</em>}
                                   {record.values.status && <span className={statusClass(record.values.status)}>{isScheduleCancelled(record) ? "Hủy khung" : record.values.status}</span>}
@@ -1322,13 +1294,13 @@ export default function App() {
       </nav>
 
       {formOpen && <div className="form-overlay"><form className="record-form" onSubmit={handleSave}>
-        <div className="form-header"><div><span className="eyebrow">{division} · QUẢN LÝ DỮ LIỆU</span><h2>{editing ? "Cập nhật bản ghi" : `Tạo ${config.singular} mới`}</h2><p>{module === "schedules" ? "Chỉ được cập nhật thông tin vận hành của lịch đã import." : module === "backgrounds" ? "Chỉ cập nhật tài nguyên của record brand đã có." : module === "titles" ? "Chỉ sửa title và các tùy chọn ghép." : "Nhập thông tin mã host."}</p></div><button type="button" className="icon-button" onClick={() => setFormOpen(false)} aria-label="Đóng"><X/></button></div>
+        <div className="form-header"><div><span className="eyebrow">{division} · QUẢN LÝ DỮ LIỆU</span><h2>{editing ? "Cập nhật bản ghi" : `Tạo ${config.singular} mới`}</h2><p>{module === "schedules" ? "Chỉ cập nhật host và thông tin vận hành của khung lịch đã import." : module === "backgrounds" ? "Chỉ cập nhật tài nguyên của record brand đã có." : module === "titles" ? "Chỉ sửa title và các tùy chọn ghép." : "Nhập thông tin mã host."}</p></div><button type="button" className="icon-button" onClick={() => setFormOpen(false)} aria-label="Đóng"><X/></button></div>
         <div className="form-content">
           {module === "backgrounds" && <div className="upload-demo-box">
             <div className="upload-demo-copy"><span className="upload-icon"><FolderOpen size={19}/></span><span><b>Chọn thư mục background trên Drive</b><small>Drive mở riêng; lưu link hình vào record brand hiện có.</small></span></div>
             <a className="outline-button upload-button" href="https://drive.google.com/drive/folders/1V6Tf1TBKbll-lC8oE2ynatlP4PAX2QLd" target="_blank" rel="noreferrer"><FolderOpen size={15}/> Mở thư mục Background</a>
           </div>}
-          {module === "schedules" && editing && <div className="locked-record"><LockKeyhole size={15}/> {editing.values.date} · {editing.values.startTime}–{editing.values.endTime} · {editing.values.brand} <small>Thông tin import được khóa</small></div>}
+          {module === "schedules" && editing && <div className="locked-record"><LockKeyhole size={15}/> {editing.values.date} · {editing.values.startTime}–{editing.values.endTime} · {editing.values.brand} <small>Ngày, sàn, brand, giờ và PIC được khóa</small></div>}
           {module === "backgrounds" && editing && <div className="locked-record"><LockKeyhole size={15}/> {editing.values.platform} · {editing.values.brand}<small>Record brand được khóa, chỉ sửa phần background</small></div>}
           {module === "titles" && editing && <div className="locked-record"><LockKeyhole size={15}/> {editing.values.platform} · {editing.values.brand}<small>Không thể đổi sàn/thương hiệu hoặc thêm/xóa title. Shopee cần tránh các cụm từ tuyệt đối, kéo giao dịch ra ngoài nền tảng và nội dung nhạy cảm/hàng cấm.</small></div>}
           {Array.from(new Set(config.fields.map(field => field.group || "Thông tin"))).map(group => <section className="form-section" key={group}><h3>{group}</h3><div className="form-grid">

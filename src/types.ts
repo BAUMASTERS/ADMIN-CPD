@@ -39,6 +39,9 @@ export const moduleConfig: Record<ModuleKey, ModuleConfig> = {
       { key: "status", label: "Trạng thái" }
     ],
     fields: [
+      { key: "host", label: "Tên host BAS / host", group: "Host" },
+      { key: "douHost", label: "Host bổ sung (DUO/OP)", group: "Host" },
+      { key: "hostEco", label: "Tên host ECO", group: "Host" },
       { key: "room", label: "Phòng / Room", type: "select", options: ["BAU", "CPD LED", "LED70"], group: "Vận hành" },
       { key: "status", label: "Trạng thái", type: "select", options: ["", "cancel", "Đang hoạt động", "Sắp live", "Đang live", "Hoàn tất"], group: "Vận hành" },
       { key: "isKeep", label: "ISKEEP", type: "select", options: ["0", "1"], group: "Vận hành" }

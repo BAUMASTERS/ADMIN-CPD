@@ -752,19 +752,17 @@ body{background:var(--bg)}
 .live-session-title{min-width:0;display:flex;align-items:center;flex-wrap:wrap;gap:7px}
 .live-session-title>b{font-size:13px}
 .live-session-title>b span{margin-left:3px;color:var(--muted);font-size:10px;font-weight:500}
+.live-session-date{width:100%;color:var(--muted);font-size:9px}
 .live-session-range{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:5px;color:var(--text);font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .live-session-range>b{color:var(--accent)}
 .live-session-range small{width:100%;color:var(--muted);font-size:8px;text-align:right}
 .keep-mark{padding:3px 6px;border:1px solid color-mix(in srgb,var(--green) 35%,var(--border));border-radius:999px;background:color-mix(in srgb,var(--green) 10%,var(--surface));color:var(--green);font-size:8px;font-style:normal;font-weight:800;letter-spacing:.3px}
-.live-session-hosts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-.live-session-hosts>div{min-width:0;display:grid;align-content:start;gap:5px;padding:9px 10px;border:1px solid var(--border);border-radius:9px;background:var(--surface)}
-.live-session-hosts small{color:var(--muted);font-size:8px;font-weight:800;letter-spacing:.55px}
-.live-session-hosts span{overflow-wrap:anywhere;font-size:10px;line-height:1.45}
 .live-session-slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .live-session-slot{min-width:0;display:flex;align-items:center;justify-content:space-between;gap:7px;padding:8px 9px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);text-align:left}
 .live-session-slot:hover{border-color:var(--accent)}
 .live-session-slot.cancelled{border-color:color-mix(in srgb,var(--red) 45%,var(--border));background:color-mix(in srgb,var(--red) 6%,var(--surface))}
 .live-session-slot-time{flex:none;font-size:9px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.live-session-slot-host{min-width:0;flex:1;overflow:hidden;color:var(--muted);font-size:9px;text-overflow:ellipsis;white-space:nowrap}
 .live-session-slot-meta{min-width:0;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:5px}
 .live-session-slot-meta .status{padding:3px 5px;font-size:8px}
 .live-session-slot-meta>small{overflow:hidden;color:var(--muted);font-size:8px;text-overflow:ellipsis;white-space:nowrap}
@@ -789,8 +787,6 @@ body{background:var(--bg)}
   .live-session-card{gap:10px;padding:11px}
   .live-session-title>b{font-size:12px}
   .live-session-range{font-size:12px}
-  .live-session-hosts{gap:6px}
-  .live-session-hosts>div{padding:8px}
   .live-session-slots{grid-template-columns:1fr}
   .calendar-source-row{gap:8px}
 }

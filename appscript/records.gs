@@ -68,7 +68,7 @@ function listScheduleRecordsFromSheet_(source) {
       return {
         rowNumber: index + 2,
         sourceId: source.id,
-        version: makeRowVersion_([source.id, row]),
+        version: getScheduleRowVersion_(source.id, row),
         values: values
       };
     })
@@ -138,6 +138,9 @@ function adminDeleteRecord(token, section, hostGroup, rowNumber, version, divisi
 function saveScheduleRecord_(record, division) {
   const sourceId = record.sourceId || 'mega';
   const sheet = getScheduleSheetBySource_(sourceId, division);
+  if (sourceId === 'web-data' && sheet.getName() === ADMIN_WEB_DATA_SHEET_NAME) {
+    throw new Error('WEB_DATA chỉ dùng để đọc. Hãy lưu lịch vào sheet nguồn được công thức A2 tham chiếu.');
+  }
   const columnIndexes = getScheduleColumnIndexes_(sheet);
   const width = Math.max(sheet.getLastColumn(), 20);
   const values = record.values;
@@ -145,12 +148,18 @@ function saveScheduleRecord_(record, division) {
   if (record.rowNumber === undefined || record.rowNumber === null || record.rowNumber === '') {
     throw new Error('Không được tạo lịch thủ công; lịch được import từ brand.');
   }
-  const rowNumber = Number(record.rowNumber);
-  if (!Number.isInteger(rowNumber) || rowNumber < 2 || rowNumber > sheet.getLastRow()) {
+  const listedRowNumber = Number(record.rowNumber);
+  if (!Number.isInteger(listedRowNumber) || listedRowNumber < 2) {
+    throw new Error('Bản ghi lịch không còn tồn tại. Hãy tải lại danh sách.');
+  }
+  const rowNumber = sourceId === 'web-data'
+    ? findScheduleSourceRow_(record, sheet, columnIndexes, width)
+    : listedRowNumber;
+  if (rowNumber > sheet.getLastRow()) {
     throw new Error('Bản ghi lịch không còn tồn tại. Hãy tải lại danh sách.');
   }
   const currentRow = sheet.getRange(rowNumber, 1, 1, width).getDisplayValues()[0];
-  if (!record.version || makeRowVersion_([sourceId, currentRow]) !== record.version) {
+  if (!record.version || getScheduleRowVersion_(sourceId, currentRow) !== record.version) {
     throw new Error('Lịch đã thay đổi ở nơi khác. Hãy tải lại rồi thử lại.');
   }
   const currentValues = {};
@@ -168,6 +177,37 @@ function saveScheduleRecord_(record, division) {
   const columns = fieldsToWrite.map(key => columnIndexes[key] + 1);
   const updatedValues = fieldsToWrite.map(key => cleanText_(values[key], key));
   writeRowCells_(sheet, rowNumber, columns, updatedValues);
+}
+
+function findScheduleSourceRow_(record, sheet, columnIndexes, width) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) throw new Error('Sheet lịch nguồn chưa có dữ liệu.');
+  const immutableFields = ['platform', 'brand', 'date', 'type', 'startTime', 'endTime', 'pic', 'kolLive', 'day', 'hour'];
+  const rows = sheet.getRange(2, 1, lastRow - 1, width).getDisplayValues();
+  const matches = [];
+  rows.forEach(function(row, index) {
+    const matchesImmutableValues = immutableFields.every(function(key) {
+      if (!Object.prototype.hasOwnProperty.call(record.values, key)) return true;
+      return String(record.values[key] || '') === String(row[columnIndexes[key]] || '');
+    });
+    if (matchesImmutableValues && getScheduleRowVersion_('web-data', row) === record.version) {
+      matches.push(index + 2);
+    }
+  });
+  if (!matches.length) {
+    throw new Error('Không tìm thấy khung gốc tương ứng trong sheet lịch nguồn. Hãy tải lại danh sách.');
+  }
+  if (matches.length > 1) {
+    throw new Error('Có nhiều khung lịch trùng dữ liệu trong sheet nguồn; không thể xác định an toàn khung cần lưu.');
+  }
+  return matches[0];
+}
+
+function getScheduleRowVersion_(sourceId, row) {
+  const versionRow = sourceId === 'web-data'
+    ? row.slice(0, ADMIN_SCHEDULE_SOURCE_WIDTH)
+    : row;
+  return makeRowVersion_([sourceId, versionRow]);
 }
 
 function getScheduleColumnIndexes_(sheet) {
@@ -413,7 +453,22 @@ function getScheduleSheetForDivision_(division) {
 function getScheduleSheetBySource_(sourceId, division) {
   const source = getScheduleSourcesForDivision_(division).find(item => item.id === sourceId);
   if (!source) throw new Error('Nguồn lịch không hợp lệ hoặc không thuộc division đang làm việc.');
-  return source.sheet;
+  return sourceId === 'web-data'
+    ? getScheduleSourceSheetFromWebData_(source.sheet.getParent(), source.sheet)
+    : source.sheet;
+}
+
+function getScheduleSourceSheetFromWebData_(spreadsheet, webDataSheet) {
+  const formula = webDataSheet.getRange('A2').getFormula();
+  const match = formula.match(/(?:'((?:[^']|'')+)'|([A-Za-z0-9_. -]+))!\s*\$?A\s*:\s*\$?T/i);
+  if (!match) {
+    throw new Error('Không thể xác định sheet lịch nguồn từ công thức WEB_DATA!A2.');
+  }
+  const sheetName = (match[1] || match[2]).replace(/''/g, "'").trim();
+  if (sheetName === ADMIN_WEB_DATA_SHEET_NAME) {
+    throw new Error('WEB_DATA không thể là sheet ghi lịch; công thức A2 phải tham chiếu sheet nguồn.');
+  }
+  return requireSheet_(spreadsheet, sheetName);
 }
 
 function getScheduleSourcesForDivision_(division) {

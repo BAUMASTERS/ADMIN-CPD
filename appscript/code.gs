@@ -34,6 +34,7 @@ const ADMIN_SCHEDULE_COLUMNS = {
   status: 18,
   isKeep: 19
 };
+const ADMIN_SCHEDULE_SOURCE_WIDTH = 20;
 
 function doGet() {
   return jsonOutput_({
