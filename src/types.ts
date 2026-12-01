@@ -44,7 +44,7 @@ export const moduleConfig: Record<ModuleKey, ModuleConfig> = {
       { key: "hostEco", label: "Host ECO", group: "Nhân sự" },
       { key: "room", label: "Phòng / Room", group: "Vận hành" },
       { key: "status", label: "Trạng thái", type: "select", options: ["Đang hoạt động", "Sắp live", "Đang live", "Hoàn tất", "Hủy"], group: "Vận hành" },
-      { key: "isKeep", label: "ISKEEP", type: "select", options: ["FALSE", "TRUE"], group: "Vận hành" }
+      { key: "isKeep", label: "ISKEEP", type: "select", options: ["0", "1"], group: "Vận hành" }
     ]
   },
   backgrounds: {

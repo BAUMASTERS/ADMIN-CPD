@@ -31,6 +31,7 @@ type Screen = "dashboard" | ModuleKey | "library" | "admin-users" | "livestream-
 type Division = "CPD" | "P&G";
 type CalendarView = "month" | "day";
 type CalendarMode = "daily" | "mega";
+type CalendarRecordItem = RecordItem & { displayEndTime?: string };
 type LibraryItem = { id: string; name: string; division: Division; description: string; updated: string };
 type AdminAccount = { username: string; role: AdminRole; active: boolean; name?: string; avatar?: string; provisioned?: boolean };
 type GanttItem = { record: RecordItem; startDay: number; durationDays: number };
@@ -56,7 +57,88 @@ function scheduleSourceId(record: RecordItem) {
 }
 
 function isScheduleKept(record: RecordItem) {
-  return /^(true|1|yes|y|keep|kept|x|giữ|giu)$/i.test((record.values.isKeep || "").trim());
+  return (record.values.isKeep || "").trim() === "1";
+}
+
+function scheduleTimeMinutes(value: string) {
+  const match = value.match(/^(\d{1,2}):(\d{2})$/);
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+}
+
+function compareScheduleRecords(left: RecordItem, right: RecordItem, year: number) {
+  const leftDate = parseRecordDate(left.values.date || "", year);
+  const rightDate = parseRecordDate(right.values.date || "", year);
+  const dateDifference = (leftDate?.getTime() || 0) - (rightDate?.getTime() || 0);
+  if (dateDifference) return dateDifference;
+
+  const leftMinutes = scheduleTimeMinutes(left.values.startTime || "");
+  const rightMinutes = scheduleTimeMinutes(right.values.startTime || "");
+  return leftMinutes !== null && rightMinutes !== null
+    ? leftMinutes - rightMinutes
+    : (left.values.startTime || "").localeCompare(right.values.startTime || "");
+}
+
+function mergeScheduleKeepSessions(records: RecordItem[], year: number): CalendarRecordItem[] {
+  const groups = new Map<string, RecordItem[]>();
+  records.forEach(record => {
+    const key = [
+      record.sourceId || "schedule",
+      (record.values.platform || "").toLocaleLowerCase("vi"),
+      (record.values.brand || "").toLocaleLowerCase("vi")
+    ].join("|");
+    const group = groups.get(key) || [];
+    group.push(record);
+    groups.set(key, group);
+  });
+
+  const merged: CalendarRecordItem[] = [];
+  groups.forEach(group => {
+    const ordered = [...group].sort((left, right) => compareScheduleRecords(left, right, year));
+
+    let index = 0;
+    while (index < ordered.length) {
+      const current = ordered[index];
+      if (!isScheduleKept(current)) {
+        merged.push(current);
+        index++;
+        continue;
+      }
+
+      const chain = [current];
+      let nextIndex = index + 1;
+      while (nextIndex < ordered.length) {
+        const next = ordered[nextIndex];
+        const last = chain[chain.length - 1];
+        const lastDate = parseRecordDate(last.values.date || "", year);
+        const nextDate = parseRecordDate(next.values.date || "", year);
+        if (!lastDate || !nextDate) break;
+
+        const isSameDay = dateKey(lastDate) === dateKey(nextDate);
+        const lastStartMinutes = scheduleTimeMinutes(last.values.startTime || "");
+        const lastEndMinutes = scheduleTimeMinutes(last.values.endTime || "");
+        const isOvernight = lastStartMinutes !== null && lastEndMinutes !== null &&
+          lastStartMinutes > lastEndMinutes;
+        const isContinuous = (isSameDay && last.values.endTime === next.values.startTime) ||
+          (last.values.endTime === "00:00" && next.values.startTime === "00:00" && !isSameDay) ||
+          (!isSameDay && isOvernight && last.values.endTime === next.values.startTime) ||
+          (!isSameDay && last.values.endTime === "24:00" && next.values.startTime === "00:00");
+        if (!isContinuous) break;
+
+        chain.push(next);
+        nextIndex++;
+        if (!isScheduleKept(next)) break;
+      }
+
+      if (chain.length > 1) {
+        merged.push({ ...current, displayEndTime: chain[chain.length - 1].values.endTime });
+      } else {
+        merged.push(current);
+      }
+      index = nextIndex;
+    }
+  });
+
+  return merged.sort((left, right) => compareScheduleRecords(left, right, year));
 }
 
 const initialLibrary: LibraryItem[] = [
@@ -205,7 +287,6 @@ export default function App() {
   const [maxHostCodeLength, setMaxHostCodeLength] = useState(6);
   const [calendarMode, setCalendarMode] = useState<CalendarMode>("daily");
   const [calendarView, setCalendarView] = useState<CalendarView>("day");
-  const [keepFilter, setKeepFilter] = useState<"keep" | "all" | "notKeep">("keep");
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [library, setLibrary] = useState(initialLibrary);
   const [libraryFilter, setLibraryFilter] = useState<"all" | Division>("all");
@@ -356,11 +437,11 @@ export default function App() {
       ? scheduleSourceId(record) === "mega"
       : scheduleSourceId(record) !== "mega"
   ), [records, calendarMode]);
-  const scheduleRecords = useMemo(() => calendarModeRecords.filter(record =>
-    keepFilter === "all" ||
-    (keepFilter === "keep" ? isScheduleKept(record) : !isScheduleKept(record))
-  ), [calendarModeRecords, keepFilter]);
-  const dailyScheduleRecords = useMemo(() => scheduleRecords.filter(record => {
+  const scheduleRecords = calendarModeRecords;
+  const calendarDisplayRecords = useMemo<CalendarRecordItem[]>(() => calendarMode === "daily"
+    ? mergeScheduleKeepSessions(scheduleRecords, selectedDate.getFullYear())
+    : scheduleRecords, [scheduleRecords, calendarMode, selectedDate]);
+  const dailyScheduleRecords = useMemo(() => calendarDisplayRecords.filter(record => {
     const recordDate = parseRecordDate(record.values.date || "", selectedDate.getFullYear());
     if (!recordDate || dateKey(recordDate) !== dateKey(selectedDate)) return false;
     if (filterPlatform !== "all" &&
@@ -369,7 +450,7 @@ export default function App() {
       (record.values.brand || "").toLocaleLowerCase("vi") !== filterBrand.toLocaleLowerCase("vi")) return false;
     return true;
   }).sort((left, right) => (left.values.startTime || "").localeCompare(right.values.startTime || "")),
-  [scheduleRecords, selectedDate, filterPlatform, filterBrand]);
+  [calendarDisplayRecords, selectedDate, filterPlatform, filterBrand]);
   const activeCount = records.filter(record => /đang hoạt động|online/i.test(record.values.status || "")).length;
   const rooms = Array.from(new Set(scheduleRecords.map(record => `${record.values.studio || "Chưa phân loại"}|${record.values.room || "Chưa xếp phòng"}`)));
   const daysInMonth = new Date(selectedDate.getFullYear(), selectedDate.getMonth() + 1, 0).getDate();
@@ -527,7 +608,7 @@ export default function App() {
     setEditing(record);
     setFormValues({
       ...record.values,
-      ...(module === "schedules" ? { isKeep: isScheduleKept(record) ? "TRUE" : "FALSE" } : {})
+      ...(module === "schedules" ? { isKeep: isScheduleKept(record) ? "1" : "0" } : {})
     });
     setFormOpen(true);
   }
@@ -595,7 +676,7 @@ export default function App() {
   }
 
   function getRecordsForDate(date: Date) {
-    return scheduleRecords.filter(record => {
+    return calendarDisplayRecords.filter(record => {
       const recordDate = parseRecordDate(record.values.date || "", date.getFullYear());
       if (!recordDate || dateKey(recordDate) !== dateKey(date)) return false;
       if (filterPlatform !== "all" &&
@@ -959,12 +1040,10 @@ export default function App() {
                     <h2>{calendarView === "month" ? formatMonth(selectedDate) : new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(selectedDate)}</h2>
                     <button className="outline-button today-button" onClick={() => { setSelectedDate(new Date()); setCalendarView("day"); }}>Hôm nay</button>
                   </div>
-                  <label className="keep-filter-control"><span>ISKEEP</span><select aria-label="Lọc phiên theo ISKEEP" value={keepFilter} onChange={event => setKeepFilter(event.target.value as "keep" | "all" | "notKeep")}><option value="keep">Chỉ Keep</option><option value="all">Tất cả phiên</option><option value="notKeep">Chưa Keep</option></select></label>
                 </div>
                 {calendarView === "month" && calendarMode === "daily" ? (
                   <div className="daily-month-view">
                     <div className="daily-month-summary">
-                      <b>{dailyScheduleRecords.length} phiên {keepFilter === "keep" ? "Keep" : keepFilter === "notKeep" ? "chưa Keep" : ""} trong ngày đang chọn</b>
                       <span>Chọn ngày bất kỳ để xem lịch theo khung giờ.</span>
                     </div>
                     <div className="daily-month-grid">
@@ -1010,7 +1089,6 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="daily-agenda">
-                    <div className="daily-agenda-summary"><b>{dailyScheduleRecords.length} phiên {keepFilter === "keep" ? "Keep" : keepFilter === "notKeep" ? "chưa Keep" : "live"}</b></div>
                     <div className="calendar-record-filters">
                       <label><span>Sàn</span><select value={filterPlatform} onChange={event => setFilterPlatform(event.target.value)}><option value="all">Tất cả sàn</option><option value="TTS">TTS</option><option value="SHP">SHP</option></select></label>
                       <label><span>Brand</span><select value={filterBrand} onChange={event => setFilterBrand(event.target.value)}><option value="all">Tất cả brand</option>{recordBrands.map(brand => <option key={brand} value={brand}>{brand}</option>)}</select></label>
@@ -1019,9 +1097,9 @@ export default function App() {
                       {dailyScheduleRecords.map(event => {
                         const hostNames = [event.values.host, event.values.pic, event.values.hostEco, event.values.douHost, event.values.kolLive].filter(Boolean);
                         return <button className="daily-agenda-event" key={event.id} onClick={() => openEdit(event)}>
-                          <span className="daily-event-time"><b>{event.values.startTime || "—"}</b><small>{event.values.endTime || ""}</small></span>
+                          <span className="daily-event-time"><b>{event.values.startTime || "—"}</b><small>{event.displayEndTime || event.values.endTime || ""}</small></span>
                           <span className="daily-event-details">
-                            <span className="daily-event-heading"><i className={`platform-tag ${platformFilterKey(event.values.platform || "").toLowerCase()}`}>{event.values.platform || "Sàn"}</i><b>{event.values.brand || "Livestream"}</b><span className={`keep-pill ${isScheduleKept(event) ? "keep-active" : ""}`}>{isScheduleKept(event) ? "KEEP" : "KHÔNG KEEP"}</span></span>
+                            <span className="daily-event-heading"><i className={`platform-tag ${platformFilterKey(event.values.platform || "").toLowerCase()}`}>{event.values.platform || "Sàn"}</i><b>{event.values.brand || "Livestream"}</b></span>
                             <small>{hostNames.length ? hostNames.join(" · ") : "Chưa phân công host"}{event.values.room ? ` · ${event.values.room}` : ""}</small>
                           </span>
                           <span className={statusClass(event.values.status)}>{event.values.status || "Chưa cập nhật"}</span>
@@ -1139,7 +1217,7 @@ export default function App() {
             {config.fields.filter(field => (field.group || "Thông tin") === group).map(field => <label className={`form-field ${field.type === "textarea" ? "field-full" : ""}`} key={field.key}>
               <span>{field.label}{field.required && <i> *</i>}</span>
               {field.type === "textarea" ? <textarea required={field.required} value={formValues[field.key] || ""} placeholder={field.hint || ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}/> :
-                field.type === "select" ? <select required={field.required} value={formValues[field.key] ?? field.options?.[0] ?? ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}>{field.options?.map(option => <option key={option} value={option}>{field.key === "isKeep" ? (option === "TRUE" ? "Giữ phiên" : "Không giữ") : field.key.endsWith("Flag") ? (option === "1" ? "Có" : "Không") : option}</option>)}</select> :
+                field.type === "select" ? <select required={field.required} value={formValues[field.key] ?? field.options?.[0] ?? ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}>{field.options?.map(option => <option key={option} value={option}>{field.key === "isKeep" ? (option === "1" ? "Giữ phiên" : "Không giữ") : field.key.endsWith("Flag") ? (option === "1" ? "Có" : "Không") : option}</option>)}</select> :
                   <input type={field.type === "time" ? "time" : "text"} required={field.required} value={formValues[field.key] || ""} placeholder={field.hint || ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}/>}
               {field.hint && <small>{field.hint}</small>}
             </label>)}
