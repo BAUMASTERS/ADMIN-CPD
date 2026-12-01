@@ -36,7 +36,7 @@ Spreadsheet `1Wqkll2nltkSJ593bgmDKbWgwXcS59nzzsdR7cqY3h8E` là nguồn dữ li�
 
 ## Apps Script
 
-Thêm cả bốn file Apps Script (`code.gs`, `auth.gs`, `records.gs`, `tracking.gs`) vào cùng một Apps Script project. `code.gs` giữ cấu hình chung và điểm vào API; xác thực, CRUD sheet và tracking được tách riêng để dễ bảo trì. Project không phục vụ giao diện HTML.
+Thêm cả bốn file Apps Script (`code.gs`, `auth.gs`, `records.gs`, `tracking.gs`) vào cùng một Apps Script project. `code.gs` giữ cấu hình chung và điểm vào API; xác thực, CRUD sheet và tracking được tách riêng để dễ bảo trì. Project không phục vụ giao diện HTML. Khi đồng bộ phiên bản này, thay nội dung các file tương ứng trong Apps Script và xóa khai báo `ADMIN_SPREADSHEET_ID` cũ nếu còn sót; workbook CPD hiện dùng tên cấu hình duy nhất `FORCE_SHADOW_ADMIN_SPREADSHEET_ID`.
 
 Không cần Script Properties riêng cho đăng nhập. Tài khoản lấy từ workbook `1h2Np6UVDI6RmjBtJyZByi8gaDapV9g-RtNvElzpDc4U`, sheet `LIST`: cột B `userid`, C `password`, D `name`, E `role`, F `avatar`; cột G `active` là tùy chọn để khóa/mở tài khoản (ô trống được xem là đang hoạt động). Role hợp lệ là `superadmin`, `admincpd` (CPD), và `adminpng` (P&G). Superadmin có thể thêm, sửa, khóa/mở và xóa tài khoản trực tiếp từ giao diện. User thường chỉ nhận hồ sơ của chính mình từ API và chỉ có thể cập nhật mật khẩu/avatar.
 

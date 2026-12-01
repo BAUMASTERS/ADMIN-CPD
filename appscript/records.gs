@@ -423,7 +423,7 @@ function getScheduleSourcesForDivision_(division) {
   }
   const sources = [];
   if (normalizedDivision === 'CPD') {
-    const cpdSpreadsheet = SpreadsheetApp.openById(ADMIN_SPREADSHEET_ID);
+    const cpdSpreadsheet = SpreadsheetApp.openById(FORCE_SHADOW_ADMIN_SPREADSHEET_ID);
     sources.push({
       id: 'web-data',
       sheet: requireSheet_(cpdSpreadsheet, ADMIN_WEB_DATA_SHEET_NAME)
@@ -462,7 +462,7 @@ function getAdminSpreadsheet_(division) {
     throw new Error('Title, Background và mã host hiện chỉ được cấu hình cho CPD.');
   }
   if (normalizedDivision !== 'CPD') throw new Error('Division không hợp lệ. Chọn CPD hoặc P&G.');
-  return SpreadsheetApp.openById(ADMIN_SPREADSHEET_ID);
+  return SpreadsheetApp.openById(FORCE_SHADOW_ADMIN_SPREADSHEET_ID);
 }
 
 function requireSheet_(spreadsheet, name) {
