@@ -30,7 +30,7 @@ export type ModuleConfig = {
 export const moduleConfig: Record<ModuleKey, ModuleConfig> = {
   schedules: {
     title: "Lịch",
-    description: "Quản lý lịch live, nhân sự và thông tin vận hành.",
+    description: "Quản lý lịch live, phòng và trạng thái vận hành.",
     singular: "khung giờ",
     columns: [
       { key: "date", label: "Ngày" }, { key: "time", label: "Khung giờ" },
@@ -39,11 +39,8 @@ export const moduleConfig: Record<ModuleKey, ModuleConfig> = {
       { key: "status", label: "Trạng thái" }
     ],
     fields: [
-      { key: "host", label: "Host", group: "Nhân sự" },
-      { key: "douHost", label: "Đa host", group: "Nhân sự" },
-      { key: "hostEco", label: "Host ECO", group: "Nhân sự" },
-      { key: "room", label: "Phòng / Room", group: "Vận hành" },
-      { key: "status", label: "Trạng thái", type: "select", options: ["Đang hoạt động", "Sắp live", "Đang live", "Hoàn tất", "Hủy"], group: "Vận hành" },
+      { key: "room", label: "Phòng / Room", type: "select", options: ["BAU", "CPD LED", "LED70"], group: "Vận hành" },
+      { key: "status", label: "Trạng thái", type: "select", options: ["", "cancel", "Đang hoạt động", "Sắp live", "Đang live", "Hoàn tất"], group: "Vận hành" },
       { key: "isKeep", label: "ISKEEP", type: "select", options: ["0", "1"], group: "Vận hành" }
     ]
   },

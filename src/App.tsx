@@ -31,14 +31,33 @@ type Screen = "dashboard" | ModuleKey | "library" | "admin-users" | "livestream-
 type Division = "CPD" | "P&G";
 type CalendarView = "month" | "day";
 type CalendarMode = "daily" | "mega";
-type CalendarRecordItem = RecordItem & { displayEndTime?: string };
+type ScheduleSessionGroup = {
+  id: string;
+  sourceId: string;
+  platform: string;
+  brand: string;
+  date: string;
+  endDate: string;
+  startTime: string;
+  endTime: string;
+  records: RecordItem[];
+};
 type LibraryItem = { id: string; name: string; division: Division; description: string; updated: string };
 type AdminAccount = { username: string; role: AdminRole; active: boolean; name?: string; avatar?: string; provisioned?: boolean };
 type GanttItem = { record: RecordItem; startDay: number; durationDays: number };
 type DashboardEditDraft = { status: string; content: string; startDate: string; endDate: string };
 
 const GANTT_DAYS = 7;
-const CPD_TRACKING_BRANDS = ["3ce", "drg", "gar", "mny", "oap"];
+const CPD_BRANDS = ["3CE", "MNY", "GAR", "OAP", "DR.G"];
+const CPD_TRACKING_BRANDS = ["3ce", "mny", "gar", "oap", "drg"];
+const DEFAULT_LIVE_ROOMS = ["BAU", "CPD LED", "LED70"];
+const CPD_BRAND_LABELS: Record<string, string> = {
+  "3CE": "3CE",
+  "MNY": "MNY",
+  "GAR": "GAR",
+  "OAP": "OAP",
+  "DRG": "DR.G"
+};
 
 const icons = {
   schedules: CalendarDays,
@@ -60,6 +79,10 @@ function isScheduleKept(record: RecordItem) {
   return (record.values.isKeep || "").trim() === "1";
 }
 
+function isScheduleCancelled(record: RecordItem) {
+  return /^(cancel|hủy|huy)$/i.test((record.values.status || "").trim());
+}
+
 function scheduleTimeMinutes(value: string) {
   const match = value.match(/^(\d{1,2}):(\d{2})$/);
   return match ? Number(match[1]) * 60 + Number(match[2]) : null;
@@ -78,28 +101,28 @@ function compareScheduleRecords(left: RecordItem, right: RecordItem, year: numbe
     : (left.values.startTime || "").localeCompare(right.values.startTime || "");
 }
 
-function mergeScheduleKeepSessions(records: RecordItem[], year: number): CalendarRecordItem[] {
+function groupScheduleKeepSessions(records: RecordItem[], year: number): ScheduleSessionGroup[] {
   const groups = new Map<string, RecordItem[]>();
   records.forEach(record => {
     const key = [
       record.sourceId || "schedule",
-      (record.values.platform || "").toLocaleLowerCase("vi"),
-      (record.values.brand || "").toLocaleLowerCase("vi")
+      platformFilterKey(record.values.platform || ""),
+      brandFilterKey(record.values.brand || "")
     ].join("|");
     const group = groups.get(key) || [];
     group.push(record);
     groups.set(key, group);
   });
 
-  const merged: CalendarRecordItem[] = [];
+  const sessions: ScheduleSessionGroup[] = [];
   groups.forEach(group => {
     const ordered = [...group].sort((left, right) => compareScheduleRecords(left, right, year));
 
     let index = 0;
     while (index < ordered.length) {
       const current = ordered[index];
-      if (!isScheduleKept(current)) {
-        merged.push(current);
+      if (!isScheduleKept(current) || isScheduleCancelled(current)) {
+        sessions.push(createScheduleSessionGroup([current]));
         index++;
         continue;
       }
@@ -108,6 +131,7 @@ function mergeScheduleKeepSessions(records: RecordItem[], year: number): Calenda
       let nextIndex = index + 1;
       while (nextIndex < ordered.length) {
         const next = ordered[nextIndex];
+        if (isScheduleCancelled(next)) break;
         const last = chain[chain.length - 1];
         const lastDate = parseRecordDate(last.values.date || "", year);
         const nextDate = parseRecordDate(next.values.date || "", year);
@@ -129,16 +153,61 @@ function mergeScheduleKeepSessions(records: RecordItem[], year: number): Calenda
         if (!isScheduleKept(next)) break;
       }
 
-      if (chain.length > 1) {
-        merged.push({ ...current, displayEndTime: chain[chain.length - 1].values.endTime });
-      } else {
-        merged.push(current);
-      }
+      sessions.push(createScheduleSessionGroup(chain));
       index = nextIndex;
     }
   });
 
-  return merged.sort((left, right) => compareScheduleRecords(left, right, year));
+  return sessions.sort((left, right) => compareScheduleRecords(
+    left.records[0],
+    right.records[0],
+    year
+  ));
+}
+
+function createScheduleSessionGroup(records: RecordItem[]): ScheduleSessionGroup {
+  const first = records[0];
+  const last = records[records.length - 1];
+  return {
+    id: first.id,
+    sourceId: first.sourceId || "schedule",
+    platform: first.values.platform || "",
+    brand: first.values.brand || "",
+    date: first.values.date || "",
+    endDate: last.values.date || first.values.date || "",
+    startTime: first.values.startTime || "",
+    endTime: last.values.endTime || "",
+    records
+  };
+}
+
+function splitHostNames(value: string | undefined) {
+  return (value || "")
+    .split(/\t|\+|,|;|\||\n|\s{2,}/)
+    .map(name => name.trim())
+    .filter(name => name && name.toUpperCase() !== "X");
+}
+
+function getSessionHosts(records: RecordItem[]) {
+  const bas = new Map<string, string>();
+  const eco = new Map<string, string>();
+  const addNames = (target: Map<string, string>, value: string | undefined) => {
+    splitHostNames(value).forEach(name => target.set(name.toLocaleLowerCase("vi"), name));
+  };
+
+  records.forEach(record => {
+    const pic = (record.values.pic || "").trim().toUpperCase();
+    const host = record.values.host;
+    const ecoHost = record.values.hostEco;
+    if (pic === "ECO") {
+      addNames(eco, splitHostNames(ecoHost).length ? ecoHost : host || record.values.douHost);
+    } else {
+      addNames(bas, host);
+      addNames(eco, ecoHost);
+    }
+  });
+
+  return { bas: [...bas.values()], eco: [...eco.values()] };
 }
 
 const initialLibrary: LibraryItem[] = [
@@ -246,6 +315,15 @@ function platformFilterKey(value: string) {
   if (normalized.includes("TIKTOK") || normalized === "TTS") return "TTS";
   if (normalized.includes("SHOPEE") || normalized === "SHP") return "SHP";
   return normalized;
+}
+
+function brandFilterKey(value: string) {
+  return value.trim().toLocaleUpperCase("vi").replace(/[^A-Z0-9]/g, "");
+}
+
+function displayBrandName(value: string) {
+  const key = brandFilterKey(value);
+  return CPD_BRAND_LABELS[key] || value.trim();
 }
 
 function dateKey(date: Date) {
@@ -417,10 +495,23 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const recordBrands = useMemo(() => Array.from(new Set(records
+  const recordBrands = useMemo(() => division === "CPD" ? CPD_BRANDS : Array.from(new Set(records
     .map(record => record.values.brand?.trim())
     .filter((brand): brand is string => Boolean(brand))))
-    .sort((left, right) => left.localeCompare(right, "vi")), [records]);
+    .sort((left, right) => left.localeCompare(right, "vi")), [records, division]);
+  const roomOptions = useMemo(() => Array.from(new Set([
+    ...DEFAULT_LIVE_ROOMS,
+    ...records.map(record => record.values.room?.trim() || ""),
+    formValues.room?.trim() || ""
+  ].filter(Boolean))).sort((left, right) => left.localeCompare(right, "vi")), [records, formValues.room]);
+
+  useEffect(() => {
+    if (filterBrand !== "all" &&
+      !recordBrands.some(brand => brandFilterKey(brand) === brandFilterKey(filterBrand))) {
+      setFilterBrand("all");
+    }
+  }, [filterBrand, recordBrands]);
+
   const filtered = useMemo(() => records.filter(record => {
     const matchesQuery = !query ||
       JSON.stringify(record.values).toLocaleLowerCase("vi").includes(query.toLocaleLowerCase("vi"));
@@ -428,7 +519,7 @@ export default function App() {
     const matchesPlatform = filterPlatform === "all" ||
       platformFilterKey(record.values.platform || "") === filterPlatform;
     const matchesBrand = filterBrand === "all" ||
-      (record.values.brand || "").toLocaleLowerCase("vi") === filterBrand.toLocaleLowerCase("vi");
+      brandFilterKey(record.values.brand || "") === brandFilterKey(filterBrand);
     return matchesPlatform && matchesBrand;
   }), [records, query, module, filterPlatform, filterBrand]);
 
@@ -438,19 +529,18 @@ export default function App() {
       : scheduleSourceId(record) !== "mega"
   ), [records, calendarMode]);
   const scheduleRecords = calendarModeRecords;
-  const calendarDisplayRecords = useMemo<CalendarRecordItem[]>(() => calendarMode === "daily"
-    ? mergeScheduleKeepSessions(scheduleRecords, selectedDate.getFullYear())
-    : scheduleRecords, [scheduleRecords, calendarMode, selectedDate]);
-  const dailyScheduleRecords = useMemo(() => calendarDisplayRecords.filter(record => {
-    const recordDate = parseRecordDate(record.values.date || "", selectedDate.getFullYear());
-    if (!recordDate || dateKey(recordDate) !== dateKey(selectedDate)) return false;
-    if (filterPlatform !== "all" &&
-      platformFilterKey(record.values.platform || "") !== filterPlatform) return false;
+  const allDailySessionGroups = useMemo(() => groupScheduleKeepSessions(
+    scheduleRecords,
+    selectedDate.getFullYear()
+  ), [scheduleRecords, selectedDate.getFullYear()]);
+  const dailySessionGroups = useMemo(() => allDailySessionGroups.filter(group => {
+    const groupDate = parseRecordDate(group.date, selectedDate.getFullYear());
+    if (!groupDate || dateKey(groupDate) !== dateKey(selectedDate)) return false;
+    if (filterPlatform !== "all" && platformFilterKey(group.platform) !== filterPlatform) return false;
     if (filterBrand !== "all" &&
-      (record.values.brand || "").toLocaleLowerCase("vi") !== filterBrand.toLocaleLowerCase("vi")) return false;
+      brandFilterKey(group.brand) !== brandFilterKey(filterBrand)) return false;
     return true;
-  }).sort((left, right) => (left.values.startTime || "").localeCompare(right.values.startTime || "")),
-  [calendarDisplayRecords, selectedDate, filterPlatform, filterBrand]);
+  }), [allDailySessionGroups, selectedDate, filterPlatform, filterBrand]);
   const activeCount = records.filter(record => /đang hoạt động|online/i.test(record.values.status || "")).length;
   const rooms = Array.from(new Set(scheduleRecords.map(record => `${record.values.studio || "Chưa phân loại"}|${record.values.room || "Chưa xếp phòng"}`)));
   const daysInMonth = new Date(selectedDate.getFullYear(), selectedDate.getMonth() + 1, 0).getDate();
@@ -481,7 +571,7 @@ export default function App() {
       .toLocaleLowerCase("vi");
     const platformMatches = !dashboardPlatform || filterKey.includes(dashboardPlatform.toLocaleLowerCase("vi"));
     const brandMatches = dashboardBrand === "all" ||
-      filterKey.includes(dashboardBrand.toLocaleLowerCase("vi"));
+      brandFilterKey(filterKey).includes(brandFilterKey(dashboardBrand));
     return platformMatches && brandMatches;
   }), [trackingRecords, dashboardPlatform, dashboardBrand]);
   const ganttSchedule = useMemo(() => {
@@ -605,9 +695,16 @@ export default function App() {
         setToast(`Không thể tải mã host để ước tính độ dài: ${error instanceof Error ? error.message : "Lỗi không xác định"}`);
       }
     }
+    const editableValues = { ...record.values };
+    if (module === "schedules") {
+      delete editableValues.host;
+      delete editableValues.douHost;
+      delete editableValues.hostEco;
+      if (isScheduleCancelled(record)) editableValues.status = "cancel";
+    }
     setEditing(record);
     setFormValues({
-      ...record.values,
+      ...editableValues,
       ...(module === "schedules" ? { isKeep: isScheduleKept(record) ? "1" : "0" } : {})
     });
     setFormOpen(true);
@@ -676,13 +773,11 @@ export default function App() {
   }
 
   function getRecordsForDate(date: Date) {
-    return calendarDisplayRecords.filter(record => {
-      const recordDate = parseRecordDate(record.values.date || "", date.getFullYear());
+    return allDailySessionGroups.filter(group => {
+      const recordDate = parseRecordDate(group.date, date.getFullYear());
       if (!recordDate || dateKey(recordDate) !== dateKey(date)) return false;
-      if (filterPlatform !== "all" &&
-        platformFilterKey(record.values.platform || "") !== filterPlatform) return false;
-      if (filterBrand !== "all" &&
-        (record.values.brand || "").toLocaleLowerCase("vi") !== filterBrand.toLocaleLowerCase("vi")) return false;
+      if (filterPlatform !== "all" && platformFilterKey(group.platform) !== filterPlatform) return false;
+      if (filterBrand !== "all" && brandFilterKey(group.brand) !== brandFilterKey(filterBrand)) return false;
       return true;
     });
   }
@@ -965,7 +1060,7 @@ export default function App() {
                 <span className="gantt-total">{ganttSchedule.items.length} mục tracking</span>
                 <div className="dashboard-filters">
                   <label><span>Sàn</span><select value={dashboardPlatform} onChange={event => setDashboardPlatform(event.target.value)}><option value="TTS">TTS</option><option value="SHP">SHP</option></select></label>
-                  <label><span>Brand</span><select value={dashboardBrand} onChange={event => setDashboardBrand(event.target.value)} disabled={!dashboardBrands.length}><option value="all">Tất cả</option>{dashboardBrands.map(brand => <option value={brand} key={brand}>{brand.toUpperCase()}</option>)}</select></label>
+                  <label><span>Brand</span><select value={dashboardBrand} onChange={event => setDashboardBrand(event.target.value)} disabled={!dashboardBrands.length}><option value="all">Tất cả</option>                  {dashboardBrands.map(brand => <option value={brand} key={brand}>{brand === "drg" ? "DR.G" : brand.toUpperCase()}</option>)}</select></label>
                 </div>
               </div>
               <div className="gantt-scroll" role="region" aria-label="Biểu đồ Gantt tracking" tabIndex={0}>
@@ -1054,7 +1149,7 @@ export default function App() {
                         const events = getRecordsForDate(date);
                         return <button className={`daily-month-cell ${dateKey(date) === dateKey(selectedDate) ? "selected" : ""} ${dateKey(date) === dateKey(new Date()) ? "today" : ""}`} key={day} onClick={() => { setSelectedDate(date); setCalendarView("day"); }}>
                           <span className="daily-month-date">{day}</span>
-                          {events.slice(0, 2).map(event => <small key={event.id}><b>{event.values.startTime || "—"}</b> {event.values.brand || "Livestream"}</small>)}
+                          {events.slice(0, 2).map(event => <small key={event.id}><b>{event.startTime || "—"}</b> {event.brand || "Livestream"}</small>)}
                           {events.length > 2 && <i>+{events.length - 2} phiên</i>}
                           {!events.length && <span className="daily-month-empty">—</span>}
                         </button>;
@@ -1093,21 +1188,44 @@ export default function App() {
                       <label><span>Sàn</span><select value={filterPlatform} onChange={event => setFilterPlatform(event.target.value)}><option value="all">Tất cả sàn</option><option value="TTS">TTS</option><option value="SHP">SHP</option></select></label>
                       <label><span>Brand</span><select value={filterBrand} onChange={event => setFilterBrand(event.target.value)}><option value="all">Tất cả brand</option>{recordBrands.map(brand => <option key={brand} value={brand}>{brand}</option>)}</select></label>
                     </div>
-                    <div className="daily-agenda-list">
-                      {dailyScheduleRecords.map(event => {
-                        const hostNames = [event.values.host, event.values.pic, event.values.hostEco, event.values.douHost, event.values.kolLive].filter(Boolean);
-                        return <button className="daily-agenda-event" key={event.id} onClick={() => openEdit(event)}>
-                          <span className="daily-event-time"><b>{event.values.startTime || "—"}</b><small>{event.displayEndTime || event.values.endTime || ""}</small></span>
-                          <span className="daily-event-details">
-                            <span className="daily-event-heading"><i className={`platform-tag ${platformFilterKey(event.values.platform || "").toLowerCase()}`}>{event.values.platform || "Sàn"}</i><b>{event.values.brand || "Livestream"}</b></span>
-                            <small>{hostNames.length ? hostNames.join(" · ") : "Chưa phân công host"}{event.values.room ? ` · ${event.values.room}` : ""}</small>
-                          </span>
-                          <span className={statusClass(event.values.status)}>{event.values.status || "Chưa cập nhật"}</span>
-                          <Pencil size={15}/>
-                        </button>;
+                    <div className="daily-session-grid">
+                      {dailySessionGroups.map(group => {
+                        const hosts = getSessionHosts(group.records);
+                        const platform = platformFilterKey(group.platform);
+                        const kept = group.records.some(isScheduleKept);
+                        return <article className="live-session-card" key={group.id}>
+                          <header className="live-session-header">
+                            <div className="live-session-title">
+                              <i className={`platform-tag ${platform.toLowerCase()}`}>{platform}</i>
+                              <b>{displayBrandName(group.brand) || "Livestream"} <span>Live</span></b>
+                              {kept && <em className="keep-mark">KEEP</em>}
+                            </div>
+                            <div className="live-session-range">
+                              <b>{group.startTime || "—"}</b><span>–</span><b>{group.endTime || "—"}</b>
+                              {group.date !== group.endDate && <small>{group.date} → {group.endDate}</small>}
+                            </div>
+                          </header>
+                          <div className="live-session-hosts">
+                            <div><small>BAS</small><span>{hosts.bas.length ? hosts.bas.join(" · ") : "—"}</span></div>
+                            <div><small>ECO</small><span>{hosts.eco.length ? hosts.eco.join(" · ") : "—"}</span></div>
+                          </div>
+                          <div className="live-session-slots">
+                            {group.records.map(record => (
+                              <button type="button" className={`live-session-slot ${isScheduleCancelled(record) ? "cancelled" : ""}`} key={record.id} onClick={() => openEdit(record)}>
+                                <span className="live-session-slot-time">{record.values.startTime || "—"} – {record.values.endTime || "—"}</span>
+                                <span className="live-session-slot-meta">
+                                  {isScheduleKept(record) && <em className="keep-mark">KEEP</em>}
+                                  {record.values.status && <span className={statusClass(record.values.status)}>{isScheduleCancelled(record) ? "Hủy khung" : record.values.status}</span>}
+                                  {record.values.room && <small>{record.values.room}</small>}
+                                </span>
+                                <Pencil size={14}/>
+                              </button>
+                            ))}
+                          </div>
+                        </article>;
                       })}
                     </div>
-                    {!dailyScheduleRecords.length && <div className="empty-state"><CalendarDays size={25}/><b>Không có lịch trong ngày</b><span>Thử chọn ngày khác hoặc đổi bộ lọc.</span></div>}
+                    {!dailySessionGroups.length && <div className="empty-state"><CalendarDays size={25}/><b>Không có lịch trong ngày</b><span>Thử chọn ngày khác hoặc đổi bộ lọc.</span></div>}
                   </div>
                 )}
                 {!isBackendEnabled && <div className="calendar-legend"><LockKeyhole size={14}/> Dữ liệu lịch mẫu trong phiên demo.</div>}
@@ -1214,13 +1332,16 @@ export default function App() {
           {module === "backgrounds" && editing && <div className="locked-record"><LockKeyhole size={15}/> {editing.values.platform} · {editing.values.brand}<small>Record brand được khóa, chỉ sửa phần background</small></div>}
           {module === "titles" && editing && <div className="locked-record"><LockKeyhole size={15}/> {editing.values.platform} · {editing.values.brand}<small>Không thể đổi sàn/thương hiệu hoặc thêm/xóa title. Shopee cần tránh các cụm từ tuyệt đối, kéo giao dịch ra ngoài nền tảng và nội dung nhạy cảm/hàng cấm.</small></div>}
           {Array.from(new Set(config.fields.map(field => field.group || "Thông tin"))).map(group => <section className="form-section" key={group}><h3>{group}</h3><div className="form-grid">
-            {config.fields.filter(field => (field.group || "Thông tin") === group).map(field => <label className={`form-field ${field.type === "textarea" ? "field-full" : ""}`} key={field.key}>
-              <span>{field.label}{field.required && <i> *</i>}</span>
-              {field.type === "textarea" ? <textarea required={field.required} value={formValues[field.key] || ""} placeholder={field.hint || ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}/> :
-                field.type === "select" ? <select required={field.required} value={formValues[field.key] ?? field.options?.[0] ?? ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}>{field.options?.map(option => <option key={option} value={option}>{field.key === "isKeep" ? (option === "1" ? "Giữ phiên" : "Không giữ") : field.key.endsWith("Flag") ? (option === "1" ? "Có" : "Không") : option}</option>)}</select> :
-                  <input type={field.type === "time" ? "time" : "text"} required={field.required} value={formValues[field.key] || ""} placeholder={field.hint || ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}/>}
-              {field.hint && <small>{field.hint}</small>}
-            </label>)}
+            {config.fields.filter(field => (field.group || "Thông tin") === group).map(field => {
+              const options = field.key === "room" ? ["", ...roomOptions] : field.options || [];
+              return <label className={`form-field ${field.type === "textarea" ? "field-full" : ""}`} key={field.key}>
+                <span>{field.label}{field.required && <i> *</i>}</span>
+                {field.type === "textarea" ? <textarea required={field.required} value={formValues[field.key] || ""} placeholder={field.hint || ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}/> :
+                  field.type === "select" ? <select required={field.required} value={formValues[field.key] ?? options[0] ?? ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}>{options.map(option => <option key={option} value={option}>{field.key === "isKeep" ? (option === "1" ? "Giữ phiên" : "Không giữ") : field.key === "status" ? (option === "" ? "Không đặt trạng thái" : option === "cancel" ? "Hủy khung" : option) : field.key === "room" && option === "" ? "Chưa chọn phòng" : field.key.endsWith("Flag") ? (option === "1" ? "Có" : "Không") : option}</option>)}</select> :
+                    <input type={field.type === "time" ? "time" : "text"} required={field.required} value={formValues[field.key] || ""} placeholder={field.hint || ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}/>}
+                {field.hint && <small>{field.hint}</small>}
+              </label>;
+            })}
           </div></section>)}
           {module === "titles" && editing && platformFilterKey(editing.values.platform || "") === "TTS" && <div className={`title-length-check ${getComposedTitleLength(formValues, maxHostCodeLength) > 32 ? "over-limit" : ""}`}>
             <b>{getComposedTitleLength(formValues, maxHostCodeLength)} / 32 ký tự</b>

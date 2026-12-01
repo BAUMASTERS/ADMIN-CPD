@@ -20,7 +20,7 @@ Frontend React/Vite là giao diện quản trị; Apps Script chỉ chứa backe
 - Bản mobile ưu tiên thao tác nhanh một tay, thanh điều hướng dưới và biểu đồ Gantt cuộn ngang.
 - Chỉ có chế độ Sáng/Tối, chuyển bằng một nút; màu nhấn ice blue ở sáng và burgundy ở tối.
 - Chọn division CPD/P&G; dữ liệu mẫu tách biệt theo division.
-- Lịch live có ba chế độ trong cùng một thanh chọn: Lịch ngày (mặc định), Lịch tháng và Lịch mega. CPD đọc lịch hằng ngày từ `WEB_DATA` trong workbook chính; lịch mega được mở riêng. Lịch hằng ngày áp dụng quy tắc `ISKEEP` như `DUMMY-src`: nối các khung liền kề bắt đầu từ dòng có `ISKEEP=1`, bao gồm cả các trường hợp qua nửa đêm; các khung khác vẫn hiển thị bình thường. Bộ lọc brand/sàn áp dụng cho cả lịch ngày và tháng.
+- Lịch live có ba chế độ trong cùng một thanh chọn: Lịch ngày (mặc định), Lịch tháng và Lịch mega. CPD đọc lịch hằng ngày từ `WEB_DATA` trong workbook chính; lịch mega được mở riêng. `ISKEEP=1` dùng để gom các khung liền kề thành một thẻ phiên như quy tắc `DUMMY-src`, nhưng từng khung gốc vẫn hiển thị riêng và chỉ mở/sửa đúng bản ghi tương ứng. Thẻ phiên hiển thị tổng khoảng giờ và danh sách host BAS/ECO. Bộ lọc CPD chỉ gồm 3CE, MNY, GAR, OAP và DR.G.
 - Kết quả đọc từ Apps Script được cache trong bộ nhớ trình duyệt tối đa 60 giây để chuyển mục nhanh hơn; nút Làm mới luôn tải lại và thao tác ghi sẽ vô hiệu cache. Dữ liệu demo không chờ giả lập khi đọc.
 - Background và Title có bộ lọc brand/sàn. Background chỉ sửa record hiện có; nút Background mở thẳng thư mục Drive `1V6Tf1TBKbll-lC8oE2ynatlP4PAX2QLd`, không upload tự động.
 - Title và Background không hiển thị thẻ tổng số/trạng thái không hữu ích; danh sách giữ bộ lọc và nội dung thao tác chính. Sheet `TITLE` có hàng tiêu đề ở dòng 1 nên dữ liệu bắt đầu từ dòng 2.
@@ -48,7 +48,7 @@ Backend giới hạn thử mật khẩu sai theo tài khoản và phiên token t
 
 ## Quyền dữ liệu
 
-- Lịch `WEB_DATA` chỉ dành cho CPD; lịch mega dùng chung CPD/P&G. Các lịch chỉ sửa Host, Đa host, Host ECO, phòng live, trạng thái và ISKEEP. Không thể tạo hoặc xóa lịch; các trường định danh phải giữ nguyên. Lịch hằng ngày gộp các phiên liền kề theo quy tắc `ISKEEP=1` của `DUMMY-src`; mã `ISKEEP` vẫn có thể được chỉnh sửa trong form lịch.
+- Lịch `WEB_DATA` chỉ dành cho CPD; lịch mega dùng chung CPD/P&G. Không thể tạo hoặc xóa lịch; các trường định danh phải giữ nguyên. Host/PIC chỉ hiển thị, không chỉnh sửa. Có thể chỉnh phòng, trạng thái và ISKEEP; trạng thái để trống nghĩa là chưa đặt, còn `cancel` hủy khung đó. Các khung keep được nhóm trực quan nhưng vẫn là những bản ghi riêng.
 - Background: chỉ sửa record hiện có; không thể thêm/xóa record riêng.
 - Title: chỉ sửa title và các tùy chọn ghép trên record có sẵn; không thể thêm hoặc xóa. Sàn và thương hiệu được giữ nguyên.
 - Host: có thể tạo, sửa, xóa. ECO dùng sheet `ECO ID` cột C:D; BAS dùng sheet `CPD ID` cột B:C.
