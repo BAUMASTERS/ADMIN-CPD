@@ -387,7 +387,7 @@ function requireAdminAccess_(token, requiredRole) {
       directoryUser = cacheAccountAuthState_(currentUser);
     }
   }
-  if (!directoryUser || !directoryUser.active || !directoryUser.password ||
+  if (!directoryUser || !directoryUser.active || !directoryUser.passwordVersion ||
     directoryUser.role !== session.role ||
     directoryUser.passwordVersion !== session.passwordVersion) {
     cache.remove(String(token));

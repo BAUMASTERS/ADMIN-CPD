@@ -901,7 +901,22 @@ body{
   box-shadow:0 12px 32px color-mix(in srgb,var(--text) 5%,transparent)
 }
 .operations-welcome h1{margin:8px 0 4px;font-size:28px;letter-spacing:-.8px}
-.operations-welcome p{margin:0;color:var(--muted);font-size:12px;text-transform:capitalize}
+.operations-date{
+  width:fit-content;
+  display:flex;
+  align-items:center;
+  gap:9px;
+  margin:13px 0 0;
+  padding:9px 12px;
+  border:1px solid color-mix(in srgb,var(--accent) 25%,var(--border));
+  border-radius:12px;
+  background:var(--surface);
+  color:var(--accent-strong);
+  box-shadow:0 5px 16px color-mix(in srgb,var(--accent) 8%,transparent)
+}
+.operations-date>svg{flex:none}
+.operations-date strong{font-size:13px;font-weight:700;text-transform:capitalize}
+.operations-date span{padding:4px 6px;border-radius:6px;background:var(--accent-soft);font-size:8px;font-weight:800;letter-spacing:.5px}
 .operations-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .operations-stats article{
   display:grid;
@@ -914,44 +929,6 @@ body{
 }
 .operations-stats article span{color:var(--muted);font-size:11px}
 .operations-stats article b{font-size:24px;letter-spacing:-.6px}
-.operations-section{
-  overflow:hidden;
-  border:1px solid var(--border);
-  border-radius:18px;
-  background:var(--surface);
-  box-shadow:0 12px 32px color-mix(in srgb,var(--text) 5%,transparent)
-}
-.operations-section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 20px}
-.operations-section-heading h2{margin:0 0 5px;font-size:15px;letter-spacing:-.2px}
-.operations-section-heading span{color:var(--muted);font-size:10px}
-.operations-live-list{padding:0 10px 10px}
-.operations-live-row{
-  width:100%;
-  min-height:67px;
-  display:grid;
-  grid-template-columns:62px 52px minmax(100px,1fr) minmax(100px,.8fr) 18px;
-  align-items:center;
-  gap:13px;
-  padding:10px 12px;
-  border:0;
-  border-top:1px solid var(--border);
-  background:transparent;
-  text-align:left;
-  transition:background .15s ease
-}
-.operations-live-row:hover{background:var(--surface-2)}
-.operations-live-time{display:grid;gap:3px;font-size:12px;font-weight:700}
-.operations-live-time small{color:var(--muted);font-size:10px;font-weight:500}
-.operations-live-brand{display:grid;gap:4px;min-width:0}
-.operations-live-brand b,.operations-live-brand small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.operations-live-brand b{font-size:11px}
-.operations-live-brand small{color:var(--muted);font-size:9px}
-.operations-live-meta{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:10px}
-.operations-live-row>svg{color:var(--subtle)}
-.operations-empty{min-height:180px;display:grid;place-content:center;justify-items:center;gap:9px;padding:20px;color:var(--muted);text-align:center}
-.operations-empty>svg{color:var(--accent)}
-.operations-empty b{color:var(--text);font-size:12px}
-.operations-empty span{font-size:10px}
 .operations-quick-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}
 .operations-quick-links button{
   min-width:0;
@@ -979,23 +956,13 @@ body{
   .operations-dashboard{gap:11px}
   .operations-welcome{align-items:flex-start;padding:18px 16px;border-radius:16px}
   .operations-welcome h1{font-size:23px}
-  .operations-welcome p{font-size:10px}
-  .operations-welcome>.create-button{flex:none;width:40px;height:40px;padding:0;font-size:0}
-  .operations-welcome>.create-button svg{width:18px;height:18px}
+  .operations-date{gap:7px;margin-top:11px;padding:8px 9px}
+  .operations-date strong{font-size:11px}
+  .operations-date span{font-size:7px}
   .operations-stats{gap:7px}
   .operations-stats article{gap:7px;padding:12px 11px;border-radius:12px}
   .operations-stats article span{font-size:9px;line-height:1.35}
   .operations-stats article b{font-size:20px}
-  .operations-section{border-radius:15px}
-  .operations-section-heading{padding:14px}
-  .operations-live-list{padding:0 7px 7px}
-  .operations-live-row{grid-template-columns:48px 45px minmax(0,1fr) 16px;gap:8px;padding:10px 7px}
-  .operations-live-time{font-size:10px}
-  .operations-live-time small{font-size:9px}
-  .operations-live-brand b{font-size:10px}
-  .operations-live-brand small{font-size:8px}
-  .operations-live-meta{display:none}
-  .operations-live-row>.platform-tag{padding:4px 5px;font-size:7px}
   .operations-quick-links{grid-template-columns:1fr;gap:7px}
   .operations-quick-links button{min-height:58px;padding:10px 12px;border-radius:12px}
   .calendar-toolbar{padding:12px}

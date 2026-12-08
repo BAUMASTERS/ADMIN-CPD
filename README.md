@@ -13,7 +13,7 @@ Frontend React/Vite là giao diện quản trị; Apps Script chỉ chứa backe
 
 ## Giao diện quản trị
 
-- Dashboard là màn hình vận hành trong ngày: tổng khung live, số phiên đang live, phiên được giữ và danh sách phiên hôm nay; có lối tắt tới Background, Title và Mã host. Tracking không còn hiển thị trong Tổng quan.
+- Dashboard là màn hình vận hành trong ngày: tổng số phiên, số phiên đang live và số phiên đã kết thúc theo giờ hiện tại; ngày được làm nổi bật. Có lối tắt tới Background, Title và Mã host. Tracking không còn hiển thị trong Tổng quan.
 - Bản desktop có sidebar bấm để thu gọn/mở rộng; division CPD/P&G chọn được ngay từ workspace switcher.
 - Bản mobile ưu tiên thao tác nhanh một tay; dashboard và lịch ngày được trình bày thành các hàng/card chạm được.
 - Mặc định dùng giao diện sáng; chế độ tối vẫn có thể bật thủ công. Bản làm mới giữ nguyên màu nhấn chủ đạo hiện hành.

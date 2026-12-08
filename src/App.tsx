@@ -181,6 +181,22 @@ function createScheduleSessionGroup(records: RecordItem[]): ScheduleSessionGroup
   };
 }
 
+function getScheduleSessionEnd(group: ScheduleSessionGroup, year: number) {
+  const endDate = parseRecordDate(group.endDate || group.date, year);
+  const endMinutes = scheduleTimeMinutes(group.endTime);
+  if (!endDate || endMinutes === null) return null;
+
+  const end = new Date(endDate);
+  end.setHours(Math.floor(endMinutes / 60), endMinutes % 60, 0, 0);
+  const startDate = parseRecordDate(group.date, year);
+  const startMinutes = scheduleTimeMinutes(group.startTime);
+  if (startDate && dateKey(startDate) === dateKey(endDate) &&
+    startMinutes !== null && endMinutes <= startMinutes) {
+    end.setDate(end.getDate() + 1);
+  }
+  return end;
+}
+
 function getScheduleHostNames(record: RecordItem) {
   const isEco = (record.values.pic || "").trim().toUpperCase() === "ECO";
   const fields = isEco
@@ -340,6 +356,7 @@ export default function App() {
   const [filterBrand, setFilterBrand] = useState("all");
   const [maxHostCodeLength, setMaxHostCodeLength] = useState(6);
   const [selectedDate, setSelectedDate] = useState(() => new Date());
+  const [now, setNow] = useState(() => new Date());
   const [library, setLibrary] = useState(initialLibrary);
   const [libraryFilter, setLibraryFilter] = useState<"all" | Division>("all");
   const [libraryModal, setLibraryModal] = useState(false);
@@ -374,6 +391,14 @@ export default function App() {
     setFilterPlatform("all");
     setFilterBrand("all");
   }, [screen, division]);
+
+  useEffect(() => {
+    if (screen !== "dashboard") return;
+    const updateClock = () => setNow(new Date());
+    updateClock();
+    const timer = window.setInterval(updateClock, 60_000);
+    return () => window.clearInterval(timer);
+  }, [screen]);
 
   useEffect(() => {
     if (!isDataModule) return;
@@ -556,7 +581,7 @@ export default function App() {
       brandFilterKey(group.brand) !== brandFilterKey(filterBrand)) return false;
     return true;
   }), [allDailySessionGroups, selectedDate, filterPlatform, filterBrand]);
-  const today = new Date();
+  const today = now;
   const todayYear = today.getFullYear();
   const todayKey = dateKey(today);
   const todaySessionGroups = useMemo(() => groupScheduleKeepSessions(
@@ -566,11 +591,14 @@ export default function App() {
     const groupDate = parseRecordDate(group.date, todayYear);
     return Boolean(groupDate && dateKey(groupDate) === todayKey);
   }), [dashboardSchedules, todayYear, todayKey]);
-  const todaySlotCount = todaySessionGroups.reduce((count, group) => count + group.records.length, 0);
-  const todayLiveCount = todaySessionGroups.reduce((count, group) => count + group.records.filter(record =>
-    /đang live|live now/i.test(record.values.status || "")
-  ).length, 0);
-  const todayKeepCount = todaySessionGroups.filter(group => group.records.some(isScheduleKept)).length;
+  const todayLiveCount = todaySessionGroups.filter(group => group.records.some(record =>
+    !isScheduleCancelled(record) && /đang live|live now/i.test(record.values.status || "")
+  )).length;
+  const todayOffCount = todaySessionGroups.filter(group => {
+    if (group.records.every(isScheduleCancelled)) return false;
+    const end = getScheduleSessionEnd(group, todayYear);
+    return Boolean(end && end.getTime() <= today.getTime());
+  }).length;
   const screenTitle = isDataModule ? config.title
     : screen === "dashboard" ? "Tổng quan" : screen === "library" ? "Thư viện" : screen === "admin-users" ? "Tài khoản admin"
       : screen === "livestream-checking" ? "Livestream Checking" : "Warning Checking";
@@ -1031,33 +1059,14 @@ export default function App() {
             <section className="operations-welcome">
               <div>
                 <span className="section-kicker">{division} · TRUNG TÂM VẬN HÀNH</span>
-                <h1>Chào buổi {new Date().getHours() < 12 ? "sáng" : new Date().getHours() < 18 ? "chiều" : "tối"}</h1>
-                <p>{new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long" }).format(new Date())} · Lịch livestream hôm nay</p>
+                <h1>Chào buổi {now.getHours() < 12 ? "sáng" : now.getHours() < 18 ? "chiều" : "tối"}</h1>
+                <p className="operations-date"><CalendarDays size={16}/><strong>{new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(today)}</strong><span>HÔM NAY</span></p>
               </div>
-              <button className="create-button" onClick={() => setScreen("schedules")}><CalendarDays size={17}/> Mở lịch ngày</button>
             </section>
             <section className="operations-stats" aria-label="Tình hình lịch hôm nay">
-              <article><span>Tổng khung live</span><b>{todaySlotCount}</b></article>
-              <article><span>Đang live</span><b>{todayLiveCount}</b></article>
-              <article><span>Phiên được giữ</span><b>{todayKeepCount}</b></article>
-            </section>
-            <section className="operations-section">
-              <div className="operations-section-heading">
-                <div><h2>Lịch hôm nay</h2><span>{todaySessionGroups.length} nhóm phiên · {todaySlotCount} khung</span></div>
-                <button className="outline-button" onClick={() => void refresh()}><Activity size={15}/> Làm mới</button>
-              </div>
-              {todaySessionGroups.length ? <div className="operations-live-list">
-                {todaySessionGroups.map(group => <button className="operations-live-row" key={group.id} onClick={() => setScreen("schedules")}>
-                  <span className="operations-live-time">{group.startTime || "—"}<small>{group.endTime || "—"}</small></span>
-                  <span className={`platform-tag ${platformFilterKey(group.platform).toLowerCase()}`}>{platformFilterKey(group.platform)}</span>
-                  <span className="operations-live-brand"><b>{displayBrandName(group.brand) || "Livestream"}</b><small>{group.records.map(getScheduleHostNames).filter(Boolean).join(" · ") || "Chưa thêm host"}</small></span>
-                  <span className="operations-live-meta">{group.records[0]?.values.room || "Chưa xếp phòng"}{group.records.some(isScheduleKept) && <em className="keep-mark">KEEP</em>}</span>
-                  <ChevronRight size={16}/>
-                </button>)}
-              </div> : <div className="operations-empty">
-                <CalendarDays size={22}/>
-                <b>{dashboardLoading ? "Đang tải lịch hôm nay..." : "Chưa có phiên live hôm nay"}</b>
-              </div>}
+              <article><span>Tổng phiên live</span><b>{dashboardLoading ? "—" : todaySessionGroups.length}</b></article>
+              <article><span>Đang live</span><b>{dashboardLoading ? "—" : todayLiveCount}</b></article>
+              <article><span>Live đã off</span><b>{dashboardLoading ? "—" : todayOffCount}</b></article>
             </section>
             {division === "CPD" && <section className="operations-quick-links" aria-label="Thao tác nhanh">
               <button onClick={() => setScreen("backgrounds")}><Package size={18}/><span><b>Background</b><small>Quản lý hình ảnh</small></span><ChevronRight size={15}/></button>
