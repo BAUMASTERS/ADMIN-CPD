@@ -32,6 +32,24 @@ import { moduleConfig, moduleKeys, type ModuleKey, type RecordItem, type ThemeMo
 
 type Screen = "dashboard" | ModuleKey | "library" | "admin-users" | "livestream-checking" | "warning-checking";
 type Division = "CPD" | "P&G";
+type DashboardLink = {
+  key: Exclude<Screen, "dashboard">;
+  label: string;
+  description: string;
+  Icon: typeof CalendarDays;
+  cpdOnly?: boolean;
+  comingSoon?: boolean;
+};
+const dashboardLinks: DashboardLink[] = [
+  { key: "schedules", label: "Lịch", description: "Xem lịch live theo ngày", Icon: CalendarDays },
+  { key: "backgrounds", label: "Background", description: "Quản lý hình ảnh", Icon: Package, cpdOnly: true },
+  { key: "titles", label: "Title", description: "Mẫu tiêu đề live", Icon: FileText, cpdOnly: true },
+  { key: "hosts", label: "Mã host", description: "Tên và mã host", Icon: Users, cpdOnly: true },
+  { key: "library", label: "Thư viện", description: "Sheet và tài liệu dùng chung", Icon: Library },
+  { key: "livestream-checking", label: "Livestream Checking", description: "Kiểm tra phiên live", Icon: Clock3, comingSoon: true },
+  { key: "warning-checking", label: "Warning Checking", description: "Theo dõi cảnh báo", Icon: CircleHelp, comingSoon: true },
+  { key: "admin-users", label: "Tài khoản admin", description: "Tài khoản và hồ sơ của bạn", Icon: ShieldCheck }
+];
 type ScheduleSessionGroup = {
   id: string;
   sourceId: string;
@@ -1068,11 +1086,28 @@ export default function App() {
               <article><span>Đang live</span><b>{dashboardLoading ? "—" : todayLiveCount}</b></article>
               <article><span>Live đã off</span><b>{dashboardLoading ? "—" : todayOffCount}</b></article>
             </section>
-            {division === "CPD" && <section className="operations-quick-links" aria-label="Thao tác nhanh">
-              <button onClick={() => setScreen("backgrounds")}><Package size={18}/><span><b>Background</b><small>Quản lý hình ảnh</small></span><ChevronRight size={15}/></button>
-              <button onClick={() => setScreen("titles")}><FileText size={18}/><span><b>Title</b><small>Mẫu tiêu đề live</small></span><ChevronRight size={15}/></button>
-              <button onClick={() => setScreen("hosts")}><Users size={18}/><span><b>Mã host</b><small>Tên và mã host</small></span><ChevronRight size={15}/></button>
-            </section>}
+            <section className="dashboard-modules" aria-label="Tất cả phân hệ">
+              <h2>Tất cả chức năng</h2>
+              <div className="operations-quick-links">
+                {dashboardLinks.map(({ key, label, description, Icon, cpdOnly, comingSoon }) => {
+                  const disabled = division === "P&G" && Boolean(cpdOnly);
+                  return (
+                    <button
+                      key={key}
+                      disabled={disabled}
+                      title={disabled ? "Chỉ khả dụng trong division CPD" : undefined}
+                      onClick={() => setScreen(key)}
+                    >
+                      <Icon size={18}/>
+                      <span><b>{label}</b><small>{disabled ? "Chỉ dành cho CPD" : description}</small></span>
+                      {comingSoon
+                        ? <small className="dashboard-module-badge">Sắp có</small>
+                        : <ChevronRight size={15}/>}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
           </div>}
 
           {isDataModule && <>
