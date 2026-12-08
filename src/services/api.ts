@@ -41,13 +41,14 @@ export type AdminLibraryItem = {
 export type AdminBootstrapData = {
   division: "CPD" | "P&G";
   schedules: RecordItem[];
-  tracking: RecordItem[];
+  backgrounds: RecordItem[];
+  titles: RecordItem[];
+  hostsEco: RecordItem[];
+  hostsBas: RecordItem[];
   error?: string;
 };
 
-export type LoginResult = AdminSession & {
-  bootstrap?: AdminBootstrapData;
-};
+export type LoginResult = AdminSession;
 
 type ApiEnvelope<T> = {
   success: boolean;
@@ -61,6 +62,7 @@ const READ_CACHE_PREFIX = "force-shadow-read-cache:";
 const READ_CACHE_TTL_MS = 300_000;
 const readCache = new Map<string, { expiresAt: number; value: unknown }>();
 const inFlightReads = new Map<string, Promise<unknown>>();
+const inFlightBootstrap = new Map<string, Promise<AdminBootstrapData>>();
 
 export const isBackendEnabled = API_BASE_URL.length > 0;
 
@@ -79,26 +81,25 @@ export function getAdminSession(): AdminSession | null {
   }
 }
 
-export function clearAdminSession() {
+export function clearAdminSession(preserveOperationalCache = false) {
   sessionStorage.removeItem(SESSION_KEY);
-  clearReadCache();
+  clearReadCache(preserveOperationalCache);
 }
 
 export async function checkBackendConnection() {
   return request<ApiEnvelope<{ service: string; status: string }>>("", { method: "GET" });
 }
 
-export async function loginAdmin(username: string, password: string, division: "CPD" | "P&G" = "CPD"): Promise<LoginResult> {
+export async function loginAdmin(username: string, password: string): Promise<LoginResult> {
   const envelope = await request<ApiEnvelope<{
     success: boolean;
     message?: string;
     token?: string;
     username?: string;
     role?: AdminRole;
-    bootstrap?: AdminBootstrapData;
   }>>("", {
     method: "POST",
-    body: JSON.stringify({ action: "adminLogin", payload: { username, password, division } })
+    body: JSON.stringify({ action: "adminLogin", payload: { username, password } })
   });
   if (!envelope.success) throw new Error(envelope.error || "Đăng nhập Apps Script thất bại.");
   const result = envelope.data;
@@ -109,17 +110,47 @@ export async function loginAdmin(username: string, password: string, division: "
   }
   const session = { token: result.token, username: result.username, role: result.role };
   sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
-  if (result.bootstrap) {
-    const bootstrap = result.bootstrap;
-    cacheReadValue(`records:${session.username}:${bootstrap.division}:schedules:ECO ID`, bootstrap.schedules);
-    cacheReadValue(`tracking:${session.username}:${bootstrap.division}`, bootstrap.tracking);
+  return session;
+}
+
+export async function loadAdminBootstrap(division: "CPD" | "P&G"): Promise<AdminBootstrapData> {
+  const session = requireSession();
+  const key = `${session.username}:${division}`;
+  const cachedBootstrap = {
+    division,
+    schedules: peekReadCache<RecordItem[]>(`records:${session.username}:${division}:schedules:ECO ID`),
+    backgrounds: peekReadCache<RecordItem[]>(`records:${session.username}:${division}:backgrounds:`),
+    titles: peekReadCache<RecordItem[]>(`records:${session.username}:${division}:titles:`),
+    hostsEco: peekReadCache<RecordItem[]>(`records:${session.username}:${division}:hosts:ECO ID`),
+    hostsBas: peekReadCache<RecordItem[]>(`records:${session.username}:${division}:hosts:CPD ID`)
+  };
+  if (cachedBootstrap.schedules && cachedBootstrap.backgrounds && cachedBootstrap.titles &&
+    cachedBootstrap.hostsEco && cachedBootstrap.hostsBas) {
+    return cachedBootstrap as AdminBootstrapData;
   }
-  return { ...session, bootstrap: result.bootstrap };
+  const pending = inFlightBootstrap.get(key);
+  if (pending) return pending;
+  let request: Promise<AdminBootstrapData>;
+  request = callBackend<AdminBootstrapData>("adminBootstrap", {
+    token: session.token,
+    division
+  }).then(bootstrap => {
+    cacheReadValue(`records:${session.username}:${division}:schedules:ECO ID`, bootstrap.schedules);
+    cacheReadValue(`records:${session.username}:${division}:backgrounds:`, bootstrap.backgrounds);
+    cacheReadValue(`records:${session.username}:${division}:titles:`, bootstrap.titles);
+    cacheReadValue(`records:${session.username}:${division}:hosts:ECO ID`, bootstrap.hostsEco);
+    cacheReadValue(`records:${session.username}:${division}:hosts:CPD ID`, bootstrap.hostsBas);
+    return bootstrap;
+  }).finally(() => {
+    if (inFlightBootstrap.get(key) === request) inFlightBootstrap.delete(key);
+  });
+  inFlightBootstrap.set(key, request);
+  return request;
 }
 
 export async function logoutAdmin() {
   const session = getAdminSession();
-  clearAdminSession();
+  clearAdminSession(true);
   if (!session) return;
   await callBackend("adminLogout", { token: session.token });
 }
@@ -319,6 +350,8 @@ export function peekReadCache<T>(key: string): T | undefined {
 export function cacheReadValue<T>(key: string, value: T) {
   const entry = { value, expiresAt: Date.now() + READ_CACHE_TTL_MS };
   readCache.set(key, entry);
+  const isOperationalRecord = /^records:[^:]+:(?:CPD|P&G):(?:schedules|backgrounds|titles|hosts):/.test(key);
+  if (!isOperationalRecord) return;
   try {
     sessionStorage.setItem(`${READ_CACHE_PREFIX}${key}`, JSON.stringify(entry));
   } catch {
@@ -339,15 +372,7 @@ function readThroughCache<T>(key: string, load: () => Promise<T>, forceRefresh: 
   request = load()
     .then(value => {
       if (inFlightReads.get(key) === request) {
-        readCache.set(key, { value, expiresAt: Date.now() + READ_CACHE_TTL_MS });
-        try {
-          sessionStorage.setItem(`${READ_CACHE_PREFIX}${key}`, JSON.stringify({
-            value,
-            expiresAt: Date.now() + READ_CACHE_TTL_MS
-          }));
-        } catch {
-          // Keep the in-memory cache when sessionStorage is unavailable.
-        }
+        cacheReadValue(key, value);
       }
       return value;
     })
@@ -358,12 +383,15 @@ function readThroughCache<T>(key: string, load: () => Promise<T>, forceRefresh: 
   return request;
 }
 
-function clearReadCache() {
+function clearReadCache(preserveOperationalCache = false) {
   readCache.clear();
   inFlightReads.clear();
+  if (!preserveOperationalCache) inFlightBootstrap.clear();
   try {
     Object.keys(sessionStorage)
       .filter(key => key.startsWith(READ_CACHE_PREFIX))
+      .filter(key => !preserveOperationalCache ||
+        !/^force-shadow-read-cache:records:[^:]+:(?:CPD|P&G):(?:schedules|backgrounds|titles|hosts):/.test(key))
       .forEach(key => sessionStorage.removeItem(key));
   } catch {
     // Session storage is optional for cache behavior.

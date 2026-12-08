@@ -1,5 +1,6 @@
 const FORCE_SHADOW_ADMIN_SPREADSHEET_ID = '1Wqkll2nltkSJ593bgmDKbWgwXcS59nzzsdR7cqY3h8E';
 const ADMIN_SESSION_SECONDS = 21600;
+const ADMIN_USER_AUTH_CACHE_SECONDS = 60;
 const ADMIN_LOGIN_LIMIT = 5;
 const ADMIN_LOGIN_WINDOW_SECONDS = 900;
 const ADMIN_ACCOUNT_DIRECTORY_SPREADSHEET_ID = '1h2Np6UVDI6RmjBtJyZByi8gaDapV9g-RtNvElzpDc4U';
@@ -65,6 +66,8 @@ function dispatchApiAction_(action, payload) {
   switch (action) {
     case 'adminLogin':
       return adminLogin(payload.username, payload.password, payload.division);
+    case 'adminBootstrap':
+      return adminBootstrapData(payload.token, payload.division);
     case 'adminLogout':
       return adminLogout(payload.token);
     case 'adminListRecords':

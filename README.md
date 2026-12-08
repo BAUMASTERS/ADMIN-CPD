@@ -13,18 +13,16 @@ Frontend React/Vite là giao diện quản trị; Apps Script chỉ chứa backe
 
 ## Giao diện quản trị
 
-- Dashboard là màn hình mặc định và chỉ hiển thị biểu đồ Gantt lấy từ sheet tracking. Có thể lọc theo sàn TTS/SHP và brand; filter match chuỗi trong cột B của tracking. Brand CPD gồm 3ce, drg, gar, mny, oap.
+- Dashboard là màn hình vận hành trong ngày: tổng khung live, số phiên đang live, phiên được giữ và danh sách phiên hôm nay; có lối tắt tới Background, Title và Mã host. Tracking không còn hiển thị trong Tổng quan.
 - Bản desktop có sidebar bấm để thu gọn/mở rộng; division CPD/P&G chọn được ngay từ workspace switcher.
-- Dashboard có biểu đồ Gantt theo ngày cho các khoảng Start–End trong 7 ngày; có thể chuyển tuần và hôm nay được nhấn mạnh. Superadmin và admin CPD được sửa trạng thái, nội dung, ngày bắt đầu/kết thúc của tracking CPD.
-- Tổng quan P&G dùng spreadsheet `1-c5kYP09R_uuxM_161N3P_oC2L0gOjyE8fOdL7uSf3w`, tab `26'TRACKING`, với các cột `Section`, `Status`, `Content`, `Start`, `End`. Danh sách brand P&G chưa khai báo nên bộ lọc brand hiện để “Tất cả”; admin P&G chỉ được sửa dữ liệu P&G.
-- Bản mobile ưu tiên thao tác nhanh một tay, thanh điều hướng dưới và biểu đồ Gantt cuộn ngang.
-- Chỉ có chế độ Sáng/Tối, chuyển bằng một nút; màu nhấn ice blue ở sáng và burgundy ở tối.
+- Bản mobile ưu tiên thao tác nhanh một tay; dashboard và lịch ngày được trình bày thành các hàng/card chạm được.
+- Mặc định dùng giao diện sáng; chế độ tối vẫn có thể bật thủ công. Bản làm mới giữ nguyên màu nhấn chủ đạo hiện hành.
 - Chọn division CPD/P&G; dữ liệu mẫu tách biệt theo division.
-- Lịch live có ba chế độ trong cùng một thanh chọn: Lịch ngày (mặc định), Lịch tháng và Lịch mega. CPD đọc lịch hằng ngày từ `WEB_DATA` trong workbook chính; lịch mega được mở riêng. Các khung được nhóm theo cùng ngày, sàn và brand; `ISKEEP=1` chỉ đánh dấu trạng thái giữ phiên, không làm gộp bản ghi và không nối khung qua ngày khác. Mỗi khung vẫn mở/sửa độc lập, hiển thị tên host của chính khung đó và cho phép cập nhật host BAS, host bổ sung và host ECO. Bộ lọc CPD chỉ gồm 3CE, MNY, GAR, OAP và DR.G.
+- Lịch chỉ có chế độ ngày. CPD đọc từ `WEB_DATA`; lịch mega không còn được gộp vào lịch CPD. P&G tiếp tục dùng nguồn lịch hiện có. Các khung được nhóm theo cùng ngày, sàn và brand; `ISKEEP=1` chỉ đánh dấu trạng thái giữ phiên, không làm gộp bản ghi. Mỗi khung vẫn mở/sửa độc lập và cho phép cập nhật host BAS, host bổ sung, host ECO, phòng, trạng thái và ISKEEP. Bộ lọc CPD chỉ gồm 3CE, MNY, GAR, OAP và DR.G.
 - Kết quả đọc từ Apps Script được cache trong bộ nhớ và sessionStorage tối đa 5 phút để chuyển mục nhanh hơn; nút Làm mới luôn tải lại và thao tác ghi sẽ vô hiệu cache. Dữ liệu demo không chờ giả lập khi đọc.
-- Sau đăng nhập, backend trả kèm dữ liệu lịch và tracking mặc định để màn hình đầu tiên hiển thị ngay trong cùng phiên API. Dữ liệu đọc được lưu tối đa 5 phút trong `sessionStorage`; đổi tài khoản hoặc đăng xuất sẽ xóa cache, và mọi thao tác ghi đều làm mới cache.
+- Đăng nhập chỉ xác thực phiên; ngay sau đó frontend tải một batch gồm lịch, Background, Title và hai danh sách host. Dữ liệu đọc được cache tối đa 5 phút trong `sessionStorage` theo tài khoản/division để hiển thị tức thì ở lần mở lại và chuyển module nhanh; thao tác ghi làm mới cache.
 - Thư viện sheet được lưu trong tab `LIBRARY` của workbook CPD. Chỉ superadmin được thêm/sửa/xóa; admin CPD/P&G chỉ xem các mục thuộc division của mình. Mục library có thể lưu liên kết Google Sheet thật.
-- Các thao tác thay đổi dữ liệu quan trọng được ghi vào tab `AUDIT_LOG`; tracking sử dụng Script Lock để giảm ghi đè đồng thời.
+- Các thao tác thay đổi dữ liệu quan trọng được ghi vào tab `AUDIT_LOG`.
 - Background và Title có bộ lọc brand/sàn. Background chỉ sửa record hiện có; nút Background mở thẳng thư mục Drive `1V6Tf1TBKbll-lC8oE2ynatlP4PAX2QLd`, không upload tự động.
 - Title và Background không hiển thị thẻ tổng số/trạng thái không hữu ích; danh sách giữ bộ lọc và nội dung thao tác chính. Sheet `TITLE` có hàng tiêu đề ở dòng 1 nên dữ liệu bắt đầu từ dòng 2.
 - Title chỉ sửa title và các tùy chọn ghép trên record có sẵn; không tạo/xóa, không sửa sàn/thương hiệu. TTS được kiểm tra tối đa 32 ký tự sau khi ghép `[mã host]_[hh]_[dd/mm]_title`, dùng mã host dài nhất hiện có. Shopee chặn các cụm cụ thể được liệt kê trong giao diện; nội dung nhạy cảm, hàng cấm, bản quyền và thông tin sai lệch vẫn cần kiểm tra thủ công.
@@ -35,7 +33,7 @@ Frontend React/Vite là giao diện quản trị; Apps Script chỉ chứa backe
 
 Khi Vercel chưa cấu hình `VITE_API_BASE_URL`, các nhãn “demo” hoặc “mô phỏng” có nghĩa thao tác chưa được lưu vào Google Sheets/Drive và vai trò chưa được xác thực.
 
-Spreadsheet `1Wqkll2nltkSJ593bgmDKbWgwXcS59nzzsdR7cqY3h8E` là nguồn dữ liệu CPD; lịch đọc từ tab `WEB_DATA` (chỉ đọc) và dò cột theo header (`PLATFORM`, `BRAND`, `DATE`, `START TIME`, `END TIME`, `PIC`, `HOST`, `ECO`, `DUO/OP`, `KOL live`). Khi lưu lịch CPD, backend lấy tên sheet nguồn từ công thức `WEB_DATA!A2` (ví dụ `T10.2026!A:T`) và chỉ cập nhật đúng dòng gốc tương ứng; không ghi vào vùng kết quả lọc `WEB_DATA`. Title, Background và mã host đọc từ các tab tương ứng. Dashboard CPD đọc sheet `TRACKING (CPD)` trong spreadsheet `1bNco8_NAVBWDxeotX9AZrIrougKND7xhRLZhO9NFid8`, theo các cột `Section`, `Status`, `Content`, `Start`, `End`. Lịch mega và tài khoản admin dùng chung workbook `1h2Np6UVDI6RmjBtJyZByi8gaDapV9g-RtNvElzpDc4U`; lịch đọc sheet `LỊCH SẮP TỚI`, tài khoản đọc sheet `LIST`.
+Spreadsheet `1Wqkll2nltkSJ593bgmDKbWgwXcS59nzzsdR7cqY3h8E` là nguồn dữ liệu CPD; lịch đọc từ tab `WEB_DATA` (chỉ đọc) và dò cột theo header (`PLATFORM`, `BRAND`, `DATE`, `START TIME`, `END TIME`, `PIC`, `HOST`, `ECO`, `DUO/OP`, `KOL live`). Khi lưu lịch CPD, backend lấy tên sheet nguồn từ công thức `WEB_DATA!A2` (ví dụ `T10.2026!A:T`) và chỉ cập nhật đúng dòng gốc tương ứng; không ghi vào vùng kết quả lọc `WEB_DATA`. Title, Background và mã host đọc từ các tab tương ứng. Lịch P&G và tài khoản admin dùng chung workbook `1h2Np6UVDI6RmjBtJyZByi8gaDapV9g-RtNvElzpDc4U`; lịch đọc sheet `LỊCH SẮP TỚI`, tài khoản đọc sheet `LIST`.
 
 ## Apps Script
 
@@ -47,11 +45,11 @@ Không cần Script Properties riêng cho đăng nhập. Tài khoản lấy từ
 
 Các hàm Apps Script hiện thực xác thực và thao tác spreadsheet ở backend. `doPost` cung cấp JSON actions có allowlist; `doGet` là health check. Frontend gọi `/api/apps-script`; Vercel proxy chuyển tiếp request tới URL deployment được cấu hình trong `APPS_SCRIPT_WEB_APP_URL`, tránh gọi Apps Script trực tiếp từ browser/CORS. Không có giao diện admin được phục vụ từ Apps Script.
 
-Backend giới hạn thử mật khẩu sai theo tài khoản và phiên token tối đa 6 giờ. Quyền sửa tracking được kiểm tra tại Apps Script: superadmin có thể sửa cả hai division; `admincpd` chỉ CPD; `adminpng` chỉ P&G. Sau khi cập nhật bất kỳ file `.gs` nào, đồng bộ file đó vào Apps Script project và deploy phiên bản Web app mới.
+Backend giới hạn thử mật khẩu sai theo tài khoản và phiên token tối đa 6 giờ. Backend kiểm tra quyền division cho từng request. Sau khi cập nhật bất kỳ file `.gs` nào, đồng bộ file đó vào Apps Script project và deploy phiên bản Web app mới.
 
 ## Quyền dữ liệu
 
-- Lịch `WEB_DATA` chỉ dành cho CPD và chỉ đọc; thao tác sửa ghi vào sheet tháng mà công thức `WEB_DATA!A2` tham chiếu. Lịch mega dùng chung CPD/P&G. Không thể tạo hoặc xóa lịch; các trường định danh và PIC phải giữ nguyên. Có thể chỉnh host của từng khung, phòng, trạng thái và ISKEEP; trạng thái để trống nghĩa là chưa đặt, còn `cancel` hủy khung đó. Các khung được nhóm theo ngày/sàn/brand nhưng vẫn là những bản ghi riêng.
+- Lịch `WEB_DATA` chỉ dành cho CPD và chỉ đọc; thao tác sửa ghi vào sheet tháng mà công thức `WEB_DATA!A2` tham chiếu. Lịch P&G đọc từ sheet lịch hiện có. Không thể tạo hoặc xóa lịch; các trường định danh và PIC phải giữ nguyên. Có thể chỉnh host của từng khung, phòng, trạng thái và ISKEEP; trạng thái để trống nghĩa là chưa đặt, còn `cancel` hủy khung đó. Các khung được nhóm theo ngày/sàn/brand nhưng vẫn là những bản ghi riêng.
 - Background: chỉ sửa record hiện có; không thể thêm/xóa record riêng.
 - Title: chỉ sửa title và các tùy chọn ghép trên record có sẵn; không thể thêm hoặc xóa. Sàn và thương hiệu được giữ nguyên.
 - Host: có thể tạo, sửa, xóa. ECO dùng sheet `ECO ID` cột C:D; BAS dùng sheet `CPD ID` cột B:C.

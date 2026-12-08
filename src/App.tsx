@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties, type FormEvent, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, type FormEvent, type MouseEvent } from "react";
 import {
-  Activity, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Command,
+  Activity, CalendarDays, ChevronDown, ChevronLeft, ChevronRight,
   Database, FileText, FolderOpen, LockKeyhole, Menu, Moon,
   MoreHorizontal, Package, Pencil, Plus, Search, Sun, Trash2,
   Users, X, Check, Bell, Library, Clock3, Image, LayoutDashboard,
@@ -8,7 +8,6 @@ import {
 } from "lucide-react";
 import { deleteRecord, listRecords, saveRecord } from "./services/records";
 import {
-  checkBackendConnection,
   cacheReadValue,
   clearAdminSession,
   deleteAdminAccount,
@@ -17,13 +16,12 @@ import {
   isBackendEnabled,
   listAdminAccounts,
   listAdminLibrary,
-  listDashboardTracking,
+  loadAdminBootstrap,
   loginAdmin,
   logoutAdmin,
   peekReadCache,
   saveAdminAccountRecord,
   saveAdminLibraryItem,
-  saveDashboardTracking,
   setAdminAccountActive,
   updateOwnAdminProfile,
   type AdminAccountDraft,
@@ -34,8 +32,6 @@ import { moduleConfig, moduleKeys, type ModuleKey, type RecordItem, type ThemeMo
 
 type Screen = "dashboard" | ModuleKey | "library" | "admin-users" | "livestream-checking" | "warning-checking";
 type Division = "CPD" | "P&G";
-type CalendarView = "month" | "day";
-type CalendarMode = "daily" | "mega";
 type ScheduleSessionGroup = {
   id: string;
   sourceId: string;
@@ -58,12 +54,7 @@ type LibraryItem = {
   url?: string;
 };
 type AdminAccount = { username: string; role: AdminRole; active: boolean; name?: string; avatar?: string; provisioned?: boolean };
-type GanttItem = { record: RecordItem; startDay: number; durationDays: number };
-type DashboardEditDraft = { status: string; content: string; startDate: string; endDate: string };
-
-const GANTT_DAYS = 7;
 const CPD_BRANDS = ["3CE", "MNY", "GAR", "OAP", "DR.G"];
-const CPD_TRACKING_BRANDS = ["3ce", "mny", "gar", "oap", "drg"];
 const DEFAULT_LIVE_ROOMS = ["BAU", "CPD LED", "LED70"];
 const CPD_BRAND_LABELS: Record<string, string> = {
   "3CE": "3CE",
@@ -322,10 +313,6 @@ function dateKey(date: Date) {
   return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
 }
 
-function formatMonth(date: Date) {
-  return new Intl.DateTimeFormat("vi-VN", { month: "long", year: "numeric" }).format(date);
-}
-
 export default function App() {
   const [screen, setActiveScreen] = useState<Screen>("dashboard");
   const [division, setDivision] = useState<Division>("CPD");
@@ -336,16 +323,13 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem("fs-sidebar-collapsed") === "true");
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [workspaceMenuPosition, setWorkspaceMenuPosition] = useState({ top: 0, left: 0, width: 0 });
-  const [ganttPixelsPerDay, setGanttPixelsPerDay] = useState(() => window.innerWidth <= 760 ? 110 : 150);
-  const [trackingRecords, setTrackingRecords] = useState<RecordItem[]>([]);
-  const [trackingError, setTrackingError] = useState("");
-  const [trackingLoading, setTrackingLoading] = useState(false);
   const [adminSession, setAdminSession] = useState<AdminSession | null>(() => getAdminSession());
+  const [dashboardSchedules, setDashboardSchedules] = useState<RecordItem[]>([]);
+  const [dashboardLoading, setDashboardLoading] = useState(false);
   const [loginUsername, setLoginUsername] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState("");
   const [loginPending, setLoginPending] = useState(false);
-  const [backendStatus, setBackendStatus] = useState(isBackendEnabled ? "checking" : "demo");
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<RecordItem | undefined>();
   const [formValues, setFormValues] = useState<Record<string, string>>({});
@@ -355,8 +339,6 @@ export default function App() {
   const [filterPlatform, setFilterPlatform] = useState("all");
   const [filterBrand, setFilterBrand] = useState("all");
   const [maxHostCodeLength, setMaxHostCodeLength] = useState(6);
-  const [calendarMode, setCalendarMode] = useState<CalendarMode>("daily");
-  const [calendarView, setCalendarView] = useState<CalendarView>("day");
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [library, setLibrary] = useState(initialLibrary);
   const [libraryFilter, setLibraryFilter] = useState<"all" | Division>("all");
@@ -371,13 +353,6 @@ export default function App() {
     username: "", password: "", name: "", role: "admincpd", avatar: "", active: true
   });
   const [profileDraft, setProfileDraft] = useState({ password: "", avatar: "" });
-  const [trackingWeekOffset, setTrackingWeekOffset] = useState(0);
-  const [dashboardPlatform, setDashboardPlatform] = useState("TTS");
-  const [dashboardBrand, setDashboardBrand] = useState("all");
-  const [editingTracking, setEditingTracking] = useState<RecordItem | null>(null);
-  const [dashboardEditDraft, setDashboardEditDraft] = useState<DashboardEditDraft>({
-    status: "", content: "", startDate: "", endDate: ""
-  });
 
   const isDataModule = moduleKeys.includes(screen as ModuleKey);
   const module = (isDataModule ? screen : "schedules") as ModuleKey;
@@ -401,41 +376,43 @@ export default function App() {
   }, [screen, division]);
 
   useEffect(() => {
-    const updateGanttScale = () => setGanttPixelsPerDay(window.innerWidth <= 760 ? 110 : 150);
-    window.addEventListener("resize", updateGanttScale);
-    return () => window.removeEventListener("resize", updateGanttScale);
-  }, []);
-
-  useEffect(() => {
-    if (!isBackendEnabled) return;
-    let active = true;
-    checkBackendConnection()
-      .then(result => {
-        if (!result.success) throw new Error(result.error || "Apps Script chưa sẵn sàng.");
-        if (active) setBackendStatus("connected");
-      })
-      .catch(error => {
-        if (active) setBackendStatus(error instanceof Error ? error.message : "Không thể kết nối Apps Script.");
-      });
-    return () => { active = false; };
-  }, []);
-
-  useEffect(() => {
     if (!isDataModule) return;
     setQuery("");
     if (isBackendEnabled && !adminSession) return;
-    if (isBackendEnabled && adminSession) {
-      const cached = peekReadCache<RecordItem[]>(`records:${adminSession.username}:${division}:${module}:${hostGroup}`);
-      setRecords(cached?.map(record => ({
+    if (!isBackendEnabled) {
+      setRecords([]);
+      let active = true;
+      listRecords(module, division, hostGroup)
+        .then(result => { if (active) setRecords(result); })
+        .catch(error => {
+          if (active) setToast(error instanceof Error ? error.message : "Không thể tải dữ liệu.");
+        });
+      return () => { active = false; };
+    }
+    if (!adminSession) return;
+    const cacheKey = `records:${adminSession.username}:${division}:${module}:${module === "hosts" ? hostGroup : ""}`;
+    const cached = peekReadCache<RecordItem[]>(cacheKey);
+    if (cached) {
+      setRecords(cached.map(record => ({
         ...record,
-        id: `${record.sourceId || "record"}:${record.rowNumber}`
-      })) || []);
+        id: record.id || `${record.sourceId || "record"}:${record.rowNumber}`
+      })));
     } else {
       setRecords([]);
     }
     let active = true;
-    listRecords(module, division, hostGroup)
-      .then(result => { if (active) setRecords(result); })
+    loadAdminBootstrap(division)
+      .then(bootstrap => {
+        if (!active) return;
+        const result = module === "schedules" ? bootstrap.schedules
+          : module === "backgrounds" ? bootstrap.backgrounds
+            : module === "titles" ? bootstrap.titles
+              : hostGroup === "ECO ID" ? bootstrap.hostsEco : bootstrap.hostsBas;
+        setRecords(result.map(record => ({
+          ...record,
+          id: record.id || `${record.sourceId || "record"}:${record.rowNumber}`
+        })));
+      })
       .catch(error => {
         if (!active) return;
         setRecords([]);
@@ -451,35 +428,50 @@ export default function App() {
 
   useEffect(() => {
     if (screen !== "dashboard") return;
-    setTrackingRecords([]);
     if (!isBackendEnabled) {
-      setTrackingError("Dashboard Gantt cần kết nối Apps Script để đọc sheet TRACKING (CPD).");
-      return;
+      let active = true;
+      setDashboardLoading(true);
+      listRecords("schedules", division, "ECO ID")
+        .then(result => {
+          if (active) setDashboardSchedules(result);
+        })
+        .catch(error => {
+          if (active) setToast(error instanceof Error ? error.message : "Không thể tải lịch.");
+        })
+        .finally(() => {
+          if (active) setDashboardLoading(false);
+        });
+      return () => { active = false; };
     }
-    if (!adminSession) {
-      setTrackingError("Đăng nhập để xem dữ liệu tracking.");
-      return;
-    }
-    const cached = peekReadCache<RecordItem[]>(`tracking:${adminSession.username}:${division}`);
-    if (cached) setTrackingRecords(cached.map(record => ({
+    if (!adminSession) return;
+    const cached = peekReadCache<RecordItem[]>(`records:${adminSession.username}:${division}:schedules:ECO ID`);
+    if (cached) {
+      const schedules = cached.map(record => ({
       ...record,
-      id: String(record.rowNumber)
-    })));
+      id: record.id || `${record.sourceId || "record"}:${record.rowNumber}`
+      }));
+      setDashboardSchedules(schedules);
+      setDashboardLoading(false);
+    } else {
+      setDashboardLoading(true);
+    }
     let active = true;
-    setTrackingLoading(true);
-    setTrackingError("");
-    listDashboardTracking(division)
-      .then(result => { if (active) setTrackingRecords(result); })
-      .catch(error => {
-        if (!active) return;
-        const message = error instanceof Error ? error.message : "Không thể tải dữ liệu tracking.";
-        setTrackingError(message);
-        if (/phiên đăng nhập hết hạn|phiên đăng nhập không hợp lệ/i.test(message)) {
-          clearAdminSession();
-          setAdminSession(null);
+    loadAdminBootstrap(division)
+      .then(bootstrap => {
+        if (active) {
+          const schedules = bootstrap.schedules.map(record => ({
+            ...record,
+            id: record.id || `${record.sourceId || "record"}:${record.rowNumber}`
+          }));
+          setDashboardSchedules(schedules);
+          setDashboardLoading(false);
         }
       })
-      .finally(() => { if (active) setTrackingLoading(false); });
+      .catch(error => {
+        if (!active) return;
+        setDashboardLoading(false);
+        setToast(error instanceof Error ? error.message : "Không thể tải lịch.");
+      });
     return () => { active = false; };
   }, [screen, adminSession, division]);
 
@@ -551,12 +543,7 @@ export default function App() {
     return matchesPlatform && matchesBrand;
   }), [records, query, module, filterPlatform, filterBrand]);
 
-  const calendarModeRecords = useMemo(() => records.filter(record =>
-    calendarMode === "mega"
-      ? scheduleSourceId(record) === "mega"
-      : scheduleSourceId(record) !== "mega"
-  ), [records, calendarMode]);
-  const scheduleRecords = calendarModeRecords;
+  const scheduleRecords = records;
   const allDailySessionGroups = useMemo(() => groupScheduleKeepSessions(
     scheduleRecords,
     selectedDate.getFullYear()
@@ -569,62 +556,21 @@ export default function App() {
       brandFilterKey(group.brand) !== brandFilterKey(filterBrand)) return false;
     return true;
   }), [allDailySessionGroups, selectedDate, filterPlatform, filterBrand]);
-  const activeCount = records.filter(record => /đang hoạt động|online/i.test(record.values.status || "")).length;
-  const rooms = Array.from(new Set(scheduleRecords.map(record => `${record.values.studio || "Chưa phân loại"}|${record.values.room || "Chưa xếp phòng"}`)));
-  const daysInMonth = new Date(selectedDate.getFullYear(), selectedDate.getMonth() + 1, 0).getDate();
-  const monthStartOffset = (new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1).getDay() + 6) % 7;
-  const calendarMonthCells = Array.from(
-    { length: Math.ceil((monthStartOffset + daysInMonth) / 7) * 7 },
-    (_, index) => {
-      const day = index - monthStartOffset + 1;
-      return day > 0 && day <= daysInMonth ? day : null;
-    }
-  );
-  const trackingWeekStart = new Date();
-  trackingWeekStart.setHours(0, 0, 0, 0);
-  trackingWeekStart.setDate(trackingWeekStart.getDate() + trackingWeekOffset * GANTT_DAYS);
-  const trackingDates = Array.from({ length: GANTT_DAYS }, (_, index) => {
-    const date = new Date(trackingWeekStart);
-    date.setDate(date.getDate() + index);
-    return date;
-  });
-  const trackingWeekEnd = trackingDates[trackingDates.length - 1];
-  const dashboardBrands = division === "CPD" ? CPD_TRACKING_BRANDS : [];
-  const canEditDashboard = isBackendEnabled && Boolean(adminSession) &&
-    (adminSession?.role === "superadmin" ||
-      (adminSession?.role === "admincpd" && division === "CPD") ||
-      (adminSession?.role === "adminpng" && division === "P&G"));
-  const dashboardRecords = useMemo(() => trackingRecords.filter(record => {
-    const filterKey = String(record.values.filterKey || record.values.name || record.values.section || "")
-      .toLocaleLowerCase("vi");
-    const platformMatches = !dashboardPlatform || filterKey.includes(dashboardPlatform.toLocaleLowerCase("vi"));
-    const brandMatches = dashboardBrand === "all" ||
-      brandFilterKey(filterKey).includes(brandFilterKey(dashboardBrand));
-    return platformMatches && brandMatches;
-  }), [trackingRecords, dashboardPlatform, dashboardBrand]);
-  const ganttSchedule = useMemo(() => {
-    const items: GanttItem[] = [];
-    let unplacedCount = 0;
-    const rangeStart = Date.UTC(trackingWeekStart.getFullYear(), trackingWeekStart.getMonth(), trackingWeekStart.getDate());
-    const rangeEnd = rangeStart + GANTT_DAYS * 24 * 60 * 60 * 1000;
-
-    dashboardRecords.forEach(record => {
-      const startDate = parseRecordDate(record.values.startDate || "", trackingWeekStart.getFullYear());
-      const endDate = parseRecordDate(record.values.endDate || "", trackingWeekStart.getFullYear());
-      if (!startDate || !endDate || endDate < startDate) {
-        unplacedCount += 1;
-        return;
-      }
-      const startDay = (Date.UTC(startDate.getFullYear(), startDate.getMonth(), startDate.getDate()) - rangeStart) / (24 * 60 * 60 * 1000);
-      const endDay = (Date.UTC(endDate.getFullYear(), endDate.getMonth(), endDate.getDate()) - rangeStart) / (24 * 60 * 60 * 1000) + 1;
-      const visibleStart = Math.max(0, startDay);
-      const visibleEnd = Math.min(GANTT_DAYS, endDay);
-      if (visibleEnd > visibleStart) items.push({ record, startDay: visibleStart, durationDays: visibleEnd - visibleStart });
-    });
-
-    items.sort((a, b) => a.startDay - b.startDay);
-    return { items, unplacedCount };
-  }, [dashboardRecords, trackingWeekStart.getTime()]);
+  const today = new Date();
+  const todayYear = today.getFullYear();
+  const todayKey = dateKey(today);
+  const todaySessionGroups = useMemo(() => groupScheduleKeepSessions(
+    dashboardSchedules,
+    todayYear
+  ).filter(group => {
+    const groupDate = parseRecordDate(group.date, todayYear);
+    return Boolean(groupDate && dateKey(groupDate) === todayKey);
+  }), [dashboardSchedules, todayYear, todayKey]);
+  const todaySlotCount = todaySessionGroups.reduce((count, group) => count + group.records.length, 0);
+  const todayLiveCount = todaySessionGroups.reduce((count, group) => count + group.records.filter(record =>
+    /đang live|live now/i.test(record.values.status || "")
+  ).length, 0);
+  const todayKeepCount = todaySessionGroups.filter(group => group.records.some(isScheduleKept)).length;
   const screenTitle = isDataModule ? config.title
     : screen === "dashboard" ? "Tổng quan" : screen === "library" ? "Thư viện" : screen === "admin-users" ? "Tài khoản admin"
       : screen === "livestream-checking" ? "Livestream Checking" : "Warning Checking";
@@ -647,17 +593,14 @@ export default function App() {
 
   async function refresh() {
     if (screen === "dashboard") {
-      setTrackingLoading(true);
-      setTrackingError("");
       try {
-        setTrackingRecords(await listDashboardTracking(division, true));
-        setToast("Đã làm mới tracking từ Google Sheets.");
+        const refreshed = await listRecords("schedules", division, "ECO ID", true);
+        setRecords(refreshed);
+        setDashboardSchedules(refreshed);
+        setToast("Đã làm mới lịch hôm nay.");
       } catch (error) {
-        const message = error instanceof Error ? error.message : "Không thể tải dữ liệu tracking.";
-        setTrackingError(message);
+        const message = error instanceof Error ? error.message : "Không thể tải lịch.";
         setToast(message);
-      } finally {
-        setTrackingLoading(false);
       }
       return;
     }
@@ -675,25 +618,24 @@ export default function App() {
     setLoginPending(true);
     setLoginError("");
     try {
-      const session = await loginAdmin(loginUsername, loginPassword, division);
+      const session = await loginAdmin(loginUsername, loginPassword);
       setAdminSession(session);
       setDemoRole(session.role);
       if (session.role === "admincpd") setDivision("CPD");
       if (session.role === "adminpng") setDivision("P&G");
-      if (session.bootstrap) {
-        const bootstrapDivision = session.bootstrap.division;
-        setTrackingRecords(session.bootstrap.tracking.map(record => ({
-          ...record,
-          id: String(record.rowNumber)
-        })));
-        setRecords(session.bootstrap.schedules.map(record => ({
-          ...record,
-          id: `${record.sourceId || "record"}:${record.rowNumber}`
-        })));
-        cacheReadValue(`tracking:${session.username}:${bootstrapDivision}`, session.bootstrap.tracking);
-        cacheReadValue(`records:${session.username}:${bootstrapDivision}:schedules:ECO ID`, session.bootstrap.schedules);
-        if (session.bootstrap.error) setToast(session.bootstrap.error);
-      }
+      const activeDivision = session.role === "adminpng" ? "P&G" : session.role === "admincpd" ? "CPD" : division;
+      const cachedSchedules = peekReadCache<RecordItem[]>(
+        `records:${session.username}:${activeDivision}:schedules:ECO ID`
+      );
+      setRecords(cachedSchedules?.map(record => ({
+        ...record,
+        id: record.id || `${record.sourceId || "record"}:${record.rowNumber}`
+      })) || []);
+      setDashboardSchedules(cachedSchedules?.map(record => ({
+        ...record,
+        id: record.id || `${record.sourceId || "record"}:${record.rowNumber}`
+      })) || []);
+      setDashboardLoading(!cachedSchedules);
       setActiveScreen("dashboard");
       setLoginPassword("");
     } catch (error) {
@@ -709,9 +651,10 @@ export default function App() {
     } catch (error) {
       setToast(error instanceof Error ? error.message : "Không thể xác nhận đăng xuất với Apps Script.");
     } finally {
-      clearAdminSession();
+      clearAdminSession(true);
       setAdminSession(null);
       setRecords([]);
+      setDashboardSchedules([]);
     }
   }
 
@@ -793,33 +736,6 @@ export default function App() {
   function setScreen(nextScreen: Screen) {
     setActiveScreen(nextScreen);
     setMobileMenu(false);
-  }
-
-  function shiftCalendar(direction: number) {
-    const next = new Date(selectedDate);
-    if (calendarView === "month") next.setMonth(next.getMonth() + direction);
-    else next.setDate(next.getDate() + direction);
-    setSelectedDate(next);
-  }
-
-  function getRecordsForRoomDay(roomKey: string, day: number) {
-    const [studio, room] = roomKey.split("|");
-    const targetDate = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), day);
-    return scheduleRecords.filter(record => {
-      const recordDate = parseRecordDate(record.values.date || "", targetDate.getFullYear());
-      return record.values.studio === studio && record.values.room === room &&
-        recordDate !== null && dateKey(recordDate) === dateKey(targetDate);
-    });
-  }
-
-  function getRecordsForDate(date: Date) {
-    return allDailySessionGroups.filter(group => {
-      const recordDate = parseRecordDate(group.date, date.getFullYear());
-      if (!recordDate || dateKey(recordDate) !== dateKey(date)) return false;
-      if (filterPlatform !== "all" && platformFilterKey(group.platform) !== filterPlatform) return false;
-      if (filterBrand !== "all" && brandFilterKey(group.brand) !== brandFilterKey(filterBrand)) return false;
-      return true;
-    });
   }
 
   async function saveLibraryItem(event: FormEvent) {
@@ -1016,22 +932,6 @@ export default function App() {
     setAccountModal(true);
   }
 
-  async function saveDashboardEdit(event: FormEvent) {
-    event.preventDefault();
-    if (!editingTracking) return;
-    try {
-      await saveDashboardTracking({
-        ...editingTracking,
-        values: dashboardEditDraft
-      }, division);
-      setTrackingRecords(await listDashboardTracking(division, true));
-      setEditingTracking(null);
-      setToast("Đã cập nhật mục tổng quan.");
-    } catch (error) {
-      setToast(error instanceof Error ? error.message : "Không thể cập nhật mục tổng quan.");
-    }
-  }
-
   const navButton = (key: Screen, label: string, Icon: typeof CalendarDays, badge?: string, disabled = false) => (
     <button key={key} className={`nav-item ${screen === key ? "active" : ""}`} onClick={() => setScreen(key)} title={sidebarCollapsed ? label : undefined} disabled={disabled}>
       <Icon size={18}/><span>{label}</span>{badge && <small className="nav-badge">{badge}</small>}
@@ -1044,7 +944,7 @@ export default function App() {
       <main className="auth-page">
         <form className="auth-card" onSubmit={handleLogin}>
           <div className="auth-brand"><span className="brand-symbol"><b>FS</b></span><span>FORCE SHADOW<small>OPERATIONS WORKSPACE</small></span></div>
-          <span className={`auth-connection ${backendStatus === "connected" ? "connected" : backendStatus === "checking" ? "checking" : "disconnected"}`}><i/>{backendStatus === "connected" ? "Đã kết nối Apps Script" : backendStatus === "checking" ? "Đang kiểm tra kết nối..." : backendStatus === "demo" ? "Chưa bật backend" : backendStatus}</span>
+          <span className="auth-connection"><i/>Đăng nhập qua Apps Script</span>
           <h1>Đăng nhập quản trị</h1>
           <p>Dùng tài khoản admin đã được cấp trong hệ thống.</p>
           <label className="form-field"><span>Tên tài khoản</span><input autoComplete="username" required value={loginUsername} onChange={event => setLoginUsername(event.target.value)}/></label>
@@ -1106,7 +1006,7 @@ export default function App() {
           <div className="nav-caption secondary-nav-caption">QUẢN TRỊ</div>
           <nav className="side-nav">{navButton("admin-users", "Tài khoản admin", ShieldCheck)}</nav>
           <div className="sidebar-bottom">
-            <div className={`connection-card ${isBackendEnabled ? "backend-connection" : "demo-connection"}`}><span className="connection-dot"/><span className="sidebar-copy"><b>{isBackendEnabled ? "Đã kết nối Apps Script" : "Chế độ giao diện demo"}</b><small>{isBackendEnabled ? "Dữ liệu Google Sheets" : "Dữ liệu chỉ lưu trong phiên"}</small></span></div>
+            <div className={`connection-card ${isBackendEnabled ? "backend-connection" : "demo-connection"}`}><span className="connection-dot"/><span className="sidebar-copy"><b>{isBackendEnabled ? "Đã kết nối Apps Script" : "Chế độ giao diện demo"}</b></span></div>
             <button className="profile-button" onClick={() => isBackendEnabled ? void handleLogout() : setDemoRole(current => current === "superadmin" ? "admincpd" : "superadmin")} title={isBackendEnabled ? "Đăng xuất" : "Chuyển vai trò mô phỏng"}>
               <span className="profile-avatar">{activeProfile?.avatar ? <img className="account-avatar-image" src={activeProfile.avatar} alt=""/> : isBackendEnabled ? (adminSession?.username.slice(0, 2).toUpperCase() || "AD") : "AD"}</span><span className="sidebar-copy"><b>{activeProfile?.name || (isBackendEnabled ? adminSession?.username : "Admin CPD")}</b><small>{isBackendEnabled ? `${getRoleLabel(adminSession?.role || "admincpd")} · Đăng xuất` : `${getRoleLabel(demoRole)} · mô phỏng`}</small></span>
               <MoreHorizontal size={18}/>
@@ -1116,12 +1016,9 @@ export default function App() {
         {mobileMenu && <button className="sidebar-scrim" aria-label="Đóng menu" onClick={() => setMobileMenu(false)}/>}
 
         <main className="main-content">
-          {screen !== "dashboard" && <div className="breadcrumb"><span>FORCE SHADOW</span><span>/</span><span>{division}</span><span>/</span><b>{screenTitle}</b></div>}
           {screen !== "dashboard" && <section className="page-heading">
             <div>
-              <div className="eyebrow"><span/> TRUNG TÂM VẬN HÀNH · {division}</div>
               <h1>{screenTitle}</h1>
-              <p>{isDataModule ? config.description : screen === "library" ? "Danh mục sheet dùng trong vận hành theo từng division." : "Tính năng đang được chuẩn bị cho giai đoạn tiếp theo."}</p>
             </div>
             <div className="heading-actions">
               {isDataModule && <button className="outline-button" onClick={refresh}><Activity size={16}/> Làm mới</button>}
@@ -1130,163 +1027,76 @@ export default function App() {
             </div>
           </section>}
 
-          {screen === "dashboard" && <div className="dashboard-content">
-            <section className="tracking-section">
-              <div className="tracking-section-heading">
-                <div><span className="section-kicker">TRACKING</span><h2>Lịch theo dõi</h2></div>
-                <div className="gantt-heading-actions">
-                  <div className="gantt-date-control"><button className="outline-button" aria-label="Tuần trước" onClick={() => setTrackingWeekOffset(offset => offset - 1)}><ChevronLeft size={16}/></button><span>{new Intl.DateTimeFormat("vi-VN", { day: "numeric", month: "short" }).format(trackingWeekStart)} – {new Intl.DateTimeFormat("vi-VN", { day: "numeric", month: "short", year: "numeric" }).format(trackingWeekEnd)}</span><button className="outline-button" aria-label="Tuần sau" onClick={() => setTrackingWeekOffset(offset => offset + 1)}><ChevronRight size={16}/></button></div>
-                  <button className="outline-button" onClick={() => void refresh()} disabled={trackingLoading}><Activity size={16}/> Làm mới</button>
-                  <button className="outline-button" onClick={() => setScreen("schedules")}><CalendarDays size={16}/> Lịch</button>
-                </div>
+          {screen === "dashboard" && <div className="dashboard-content operations-dashboard">
+            <section className="operations-welcome">
+              <div>
+                <span className="section-kicker">{division} · TRUNG TÂM VẬN HÀNH</span>
+                <h1>Chào buổi {new Date().getHours() < 12 ? "sáng" : new Date().getHours() < 18 ? "chiều" : "tối"}</h1>
+                <p>{new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long" }).format(new Date())} · Lịch livestream hôm nay</p>
               </div>
-              <div className="gantt-toolbar">
-                <span className="gantt-total">{ganttSchedule.items.length} mục tracking</span>
-                <div className="dashboard-filters">
-                  <label><span>Sàn</span><select value={dashboardPlatform} onChange={event => setDashboardPlatform(event.target.value)}><option value="TTS">TTS</option><option value="SHP">SHP</option></select></label>
-                  <label><span>Brand</span><select value={dashboardBrand} onChange={event => setDashboardBrand(event.target.value)} disabled={!dashboardBrands.length}><option value="all">Tất cả</option>                  {dashboardBrands.map(brand => <option value={brand} key={brand}>{brand === "drg" ? "DR.G" : brand.toUpperCase()}</option>)}</select></label>
-                </div>
-              </div>
-              <div className="gantt-scroll" role="region" aria-label="Biểu đồ Gantt tracking" tabIndex={0}>
-                <div className="gantt-board" style={{
-                  "--gantt-day-width": `${ganttPixelsPerDay}px`
-                } as CSSProperties}>
-                  <div className="gantt-header-row">
-                    <div className="gantt-task-heading">SECTION / CONTENT</div>
-                    <div className="gantt-axis" style={{ width: `${GANTT_DAYS * ganttPixelsPerDay}px` }}>
-                      {trackingDates.map(date => <div className={`gantt-day-heading ${dateKey(date) === dateKey(new Date()) ? "is-today" : ""}`} key={dateKey(date)}>
-                        <b>{new Intl.DateTimeFormat("vi-VN", { weekday: "short", day: "numeric", month: "short" }).format(date)}</b>
-                        {dateKey(date) === dateKey(new Date()) && <small>Hôm nay</small>}
-                      </div>)}
-                    </div>
-                  </div>
-                  {ganttSchedule.items.map(({ record, startDay, durationDays }) => {
-                    const startDate = parseRecordDate(record.values.startDate || "", trackingWeekStart.getFullYear());
-                    const endDate = parseRecordDate(record.values.endDate || "", trackingWeekStart.getFullYear());
-                    return <div className="gantt-row" key={record.id}>
-                      <div className="gantt-task-label">
-                        <b>{record.values.section || "Tracking"} · {record.values.name || "Mục"}</b>
-                        <span>{record.values.content || record.values.name}</span>
-                        <small>{record.values.status} · {record.values.startDate} – {record.values.endDate}</small>
-                        {canEditDashboard && <button className="gantt-edit-button" onClick={() => {
-                          setEditingTracking(record);
-                          setDashboardEditDraft({
-                            status: record.values.status || "",
-                            content: record.values.content || "",
-                            startDate: record.values.startDate || "",
-                            endDate: record.values.endDate || ""
-                          });
-                        }} aria-label="Chỉnh sửa mục tổng quan"><Pencil size={14}/> Sửa</button>}
-                      </div>
-                      <div className="gantt-track" style={{ width: `${GANTT_DAYS * ganttPixelsPerDay}px` }}>
-                        <span className="gantt-bar gantt-bar-mega" style={{ left: `${startDay * ganttPixelsPerDay}px`, width: `${durationDays * ganttPixelsPerDay}px` }} title={`${record.values.content} · ${record.values.startDate} – ${record.values.endDate}${record.values.status ? ` · ${record.values.status}` : ""}`} aria-label={`${record.values.content}, ${record.values.startDate} đến ${record.values.endDate}`} />
-                      </div>
-                    </div>;
-                  })}
-                  {!ganttSchedule.items.length && <div className="gantt-empty"><CalendarDays size={19}/><span>{trackingLoading ? "Đang tải tracking..." : trackingError || "Không có dữ liệu phù hợp với bộ lọc và khoảng thời gian này."}</span></div>}
-                </div>
-              </div>
-              {ganttSchedule.unplacedCount > 0 && <div className="gantt-unplaced"><CircleHelp size={14}/>{ganttSchedule.unplacedCount} mục tracking có ngày bắt đầu/kết thúc không hợp lệ.</div>}
+              <button className="create-button" onClick={() => setScreen("schedules")}><CalendarDays size={17}/> Mở lịch ngày</button>
             </section>
+            <section className="operations-stats" aria-label="Tình hình lịch hôm nay">
+              <article><span>Tổng khung live</span><b>{todaySlotCount}</b></article>
+              <article><span>Đang live</span><b>{todayLiveCount}</b></article>
+              <article><span>Phiên được giữ</span><b>{todayKeepCount}</b></article>
+            </section>
+            <section className="operations-section">
+              <div className="operations-section-heading">
+                <div><h2>Lịch hôm nay</h2><span>{todaySessionGroups.length} nhóm phiên · {todaySlotCount} khung</span></div>
+                <button className="outline-button" onClick={() => void refresh()}><Activity size={15}/> Làm mới</button>
+              </div>
+              {todaySessionGroups.length ? <div className="operations-live-list">
+                {todaySessionGroups.map(group => <button className="operations-live-row" key={group.id} onClick={() => setScreen("schedules")}>
+                  <span className="operations-live-time">{group.startTime || "—"}<small>{group.endTime || "—"}</small></span>
+                  <span className={`platform-tag ${platformFilterKey(group.platform).toLowerCase()}`}>{platformFilterKey(group.platform)}</span>
+                  <span className="operations-live-brand"><b>{displayBrandName(group.brand) || "Livestream"}</b><small>{group.records.map(getScheduleHostNames).filter(Boolean).join(" · ") || "Chưa thêm host"}</small></span>
+                  <span className="operations-live-meta">{group.records[0]?.values.room || "Chưa xếp phòng"}{group.records.some(isScheduleKept) && <em className="keep-mark">KEEP</em>}</span>
+                  <ChevronRight size={16}/>
+                </button>)}
+              </div> : <div className="operations-empty">
+                <CalendarDays size={22}/>
+                <b>{dashboardLoading ? "Đang tải lịch hôm nay..." : "Chưa có phiên live hôm nay"}</b>
+              </div>}
+            </section>
+            {division === "CPD" && <section className="operations-quick-links" aria-label="Thao tác nhanh">
+              <button onClick={() => setScreen("backgrounds")}><Package size={18}/><span><b>Background</b><small>Quản lý hình ảnh</small></span><ChevronRight size={15}/></button>
+              <button onClick={() => setScreen("titles")}><FileText size={18}/><span><b>Title</b><small>Mẫu tiêu đề live</small></span><ChevronRight size={15}/></button>
+              <button onClick={() => setScreen("hosts")}><Users size={18}/><span><b>Mã host</b><small>Tên và mã host</small></span><ChevronRight size={15}/></button>
+            </section>}
           </div>}
 
           {isDataModule && <>
-            {module === "hosts" && <section className="metric-row">
-              <div className="metric-card"><span className="metric-icon"><Database size={18}/></span><span><small>{`Tổng ${config.singular}`}</small><b>{records.length}</b></span></div>
-              <div className="metric-card"><span className="metric-icon metric-icon-green"><Check size={18}/></span><span><small>Đang hoạt động</small><b>{activeCount}</b></span></div>
-              {!isBackendEnabled && <div className="metric-note"><span className="note-icon"><Command size={17}/></span><span><b>{division} workspace</b><small>Dữ liệu demo · chưa kết nối Sheets</small></span></div>}
-            </section>}
-
             {module === "schedules" ? (
               <section className="calendar-panel">
                 <div className="calendar-toolbar">
-                  <div className="calendar-mode-switch" role="tablist" aria-label="Chế độ xem lịch">
-                    <button className={calendarMode === "daily" && calendarView === "day" ? "selected" : ""} role="tab" aria-selected={calendarMode === "daily" && calendarView === "day"} onClick={() => { setCalendarMode("daily"); setCalendarView("day"); setFilterPlatform("all"); setFilterBrand("all"); }}>
-                      <CalendarDays size={15}/><span>Lịch ngày</span>
-                    </button>
-                    <button className={calendarMode === "daily" && calendarView === "month" ? "selected" : ""} role="tab" aria-selected={calendarMode === "daily" && calendarView === "month"} onClick={() => { setCalendarMode("daily"); setCalendarView("month"); setFilterPlatform("all"); setFilterBrand("all"); }}>
-                      <CalendarDays size={15}/><span>Lịch tháng</span>
-                    </button>
-                    <button className={calendarMode === "mega" ? "selected" : ""} role="tab" aria-selected={calendarMode === "mega"} onClick={() => { setCalendarMode("mega"); setCalendarView("month"); setFilterPlatform("all"); setFilterBrand("all"); }}>
-                      <Database size={15}/><span>Lịch mega</span>
-                    </button>
-                  </div>
                   <div className="calendar-date-control">
                     <div className="calendar-nav">
-                      <button className="outline-button" aria-label="Lùi" onClick={() => shiftCalendar(-1)}><ChevronLeft size={17}/></button>
-                      <button className="outline-button" aria-label="Tiến" onClick={() => shiftCalendar(1)}><ChevronRight size={17}/></button>
+                      <button className="outline-button" aria-label="Ngày trước" onClick={() => setSelectedDate(date => new Date(date.getFullYear(), date.getMonth(), date.getDate() - 1))}><ChevronLeft size={17}/></button>
+                      <button className="outline-button" aria-label="Ngày sau" onClick={() => setSelectedDate(date => new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1))}><ChevronRight size={17}/></button>
                     </div>
-                    <h2>{calendarView === "month" ? formatMonth(selectedDate) : new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(selectedDate)}</h2>
-                    <button className="outline-button today-button" onClick={() => { setSelectedDate(new Date()); setCalendarView("day"); }}>Hôm nay</button>
+                    <h2>{new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(selectedDate)}</h2>
+                    <button className="outline-button today-button" onClick={() => setSelectedDate(new Date())}>Hôm nay</button>
                   </div>
                 </div>
-                {calendarView === "month" && calendarMode === "daily" ? (
-                  <div className="daily-month-view">
-                    <div className="daily-month-summary">
-                      <span>Chọn ngày bất kỳ để xem lịch theo khung giờ.</span>
-                    </div>
-                    <div className="daily-month-grid">
-                      {["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map(day => <div className="daily-month-weekday" key={day}>{day}</div>)}
-                      {calendarMonthCells.map((day, index) => {
-                        if (!day) return <div className="daily-month-cell empty" key={`empty-${index}`}/>;
-                        const date = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), day);
-                        const events = getRecordsForDate(date);
-                        return <button className={`daily-month-cell ${dateKey(date) === dateKey(selectedDate) ? "selected" : ""} ${dateKey(date) === dateKey(new Date()) ? "today" : ""}`} key={day} onClick={() => { setSelectedDate(date); setCalendarView("day"); }}>
-                          <span className="daily-month-date">{day}</span>
-                          {events.slice(0, 2).map(event => <small key={event.id}><b>{event.startTime || "—"}</b> {event.brand || "Livestream"}</small>)}
-                          {events.length > 2 && <i>+{events.length - 2} phiên</i>}
-                          {!events.length && <span className="daily-month-empty">—</span>}
-                        </button>;
-                      })}
-                    </div>
+                <div className="daily-agenda">
+                  <div className="calendar-record-filters">
+                    <label><span>Sàn</span><select value={filterPlatform} onChange={event => setFilterPlatform(event.target.value)}><option value="all">Tất cả sàn</option><option value="TTS">TTS</option><option value="SHP">SHP</option></select></label>
+                    <label><span>Brand</span><select value={filterBrand} onChange={event => setFilterBrand(event.target.value)}><option value="all">Tất cả brand</option>{recordBrands.map(brand => <option key={brand} value={brand}>{brand}</option>)}</select></label>
                   </div>
-                ) : calendarView === "month" ? (
-                  <div className="room-schedule-scroll">
-                    <div className="room-schedule-grid" style={{ gridTemplateColumns: `190px repeat(${new Date(selectedDate.getFullYear(), selectedDate.getMonth() + 1, 0).getDate()}, minmax(52px, 1fr))` }}>
-                      <div className="room-grid-corner">STUDIO / PHÒNG</div>
-                      {Array.from({ length: new Date(selectedDate.getFullYear(), selectedDate.getMonth() + 1, 0).getDate() }, (_, index) => {
-                        const day = index + 1;
-                        const date = new Date(selectedDate.getFullYear(), selectedDate.getMonth(), day);
-                        return <button key={day} className={`room-grid-day ${dateKey(date) === dateKey(new Date()) ? "room-grid-today" : ""}`} onClick={() => { setSelectedDate(date); setCalendarView("day"); }}>
-                          <b>{day}</b><small>{new Intl.DateTimeFormat("vi-VN", { weekday: "short" }).format(date)}</small>
-                        </button>;
-                      })}
-                      {rooms.map(roomKey => {
-                        const [studio, room] = roomKey.split("|");
-                        return <div className="room-grid-row" key={roomKey} style={{ display: "contents" }}>
-                          <div className="room-grid-label"><small>{studio}</small><b>{room}</b></div>
-                          {Array.from({ length: new Date(selectedDate.getFullYear(), selectedDate.getMonth() + 1, 0).getDate() }, (_, index) => {
-                            const day = index + 1;
-                            const events = getRecordsForRoomDay(roomKey, day);
-                            return <div className="room-grid-cell" key={`${roomKey}-${day}`}>
-                              {events.map(event => <button key={event.id} className={`room-booking ${/đang live/i.test(event.values.status || "") ? "booking-live" : ""}`} title={`${event.values.brand} · ${event.values.startTime}–${event.values.endTime}`} onClick={() => openEdit(event)}>{event.values.brand}</button>)}
-                            </div>;
-                          })}
-                        </div>;
-                      })}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="daily-agenda">
-                    <div className="calendar-record-filters">
-                      <label><span>Sàn</span><select value={filterPlatform} onChange={event => setFilterPlatform(event.target.value)}><option value="all">Tất cả sàn</option><option value="TTS">TTS</option><option value="SHP">SHP</option></select></label>
-                      <label><span>Brand</span><select value={filterBrand} onChange={event => setFilterBrand(event.target.value)}><option value="all">Tất cả brand</option>{recordBrands.map(brand => <option key={brand} value={brand}>{brand}</option>)}</select></label>
-                    </div>
-                    <div className="daily-session-grid">
-                      {dailySessionGroups.map(group => {
-                        const platform = platformFilterKey(group.platform);
-                        const kept = group.records.some(isScheduleKept);
-                        return <article className="live-session-card" key={group.id}>
+                  <div className="daily-session-grid">
+                    {dailySessionGroups.map(group => {
+                      const platform = platformFilterKey(group.platform);
+                      const kept = group.records.some(isScheduleKept);
+                      return <article className="live-session-card" key={group.id}>
                           <header className="live-session-header">
                             <div className="live-session-title">
                               <i className={`platform-tag ${platform.toLowerCase()}`}>{platform}</i>
                               <b>{displayBrandName(group.brand) || "Livestream"} <span>Live</span></b>
                               {kept && <em className="keep-mark">KEEP</em>}
-                              <small className="live-session-date">{group.date}</small>
                             </div>
                             <div className="live-session-range">
                               <b>{group.startTime || "—"}</b><span>–</span><b>{group.endTime || "—"}</b>
-                              {group.date !== group.endDate && <small>{group.date} → {group.endDate}</small>}
                             </div>
                           </header>
                           <div className="live-session-slots">
@@ -1304,16 +1114,14 @@ export default function App() {
                             ))}
                           </div>
                         </article>;
-                      })}
-                    </div>
-                    {!dailySessionGroups.length && <div className="empty-state"><CalendarDays size={25}/><b>Không có lịch trong ngày</b><span>Thử chọn ngày khác hoặc đổi bộ lọc.</span></div>}
+                    })}
                   </div>
-                )}
-                {!isBackendEnabled && <div className="calendar-legend"><LockKeyhole size={14}/> Dữ liệu lịch mẫu trong phiên demo.</div>}
+                  {!dailySessionGroups.length && <div className="empty-state"><CalendarDays size={25}/><b>Không có lịch trong ngày</b><span>Thử chọn ngày khác hoặc đổi bộ lọc.</span></div>}
+                </div>
               </section>
             ) : module === "backgrounds" ? (
               <section className="data-panel">
-                <div className="panel-heading"><div><h2>Background theo thương hiệu</h2><p>{filtered.length} hồ sơ</p></div><div className="filters"><label className="select-wrap"><select aria-label="Lọc background theo sàn" value={filterPlatform} onChange={event => setFilterPlatform(event.target.value)}><option value="all">Tất cả sàn</option><option value="TTS">TTS</option><option value="SHP">SHP</option></select><ChevronDown size={15}/></label><label className="select-wrap"><select aria-label="Lọc background theo brand" value={filterBrand} onChange={event => setFilterBrand(event.target.value)}><option value="all">Tất cả brand</option>{recordBrands.map(brand => <option key={brand} value={brand}>{brand}</option>)}</select><ChevronDown size={15}/></label><label className="table-search"><Search size={16}/><input placeholder="Tìm thương hiệu..." value={query} onChange={event => setQuery(event.target.value)}/></label></div></div>
+                <div className="panel-heading"><div><h2>Background theo thương hiệu</h2></div><div className="filters"><label className="select-wrap"><select aria-label="Lọc background theo sàn" value={filterPlatform} onChange={event => setFilterPlatform(event.target.value)}><option value="all">Tất cả sàn</option><option value="TTS">TTS</option><option value="SHP">SHP</option></select><ChevronDown size={15}/></label><label className="select-wrap"><select aria-label="Lọc background theo brand" value={filterBrand} onChange={event => setFilterBrand(event.target.value)}><option value="all">Tất cả brand</option>{recordBrands.map(brand => <option key={brand} value={brand}>{brand}</option>)}</select><ChevronDown size={15}/></label><label className="table-search"><Search size={16}/><input placeholder="Tìm thương hiệu..." value={query} onChange={event => setQuery(event.target.value)}/></label></div></div>
                 <div className="background-grid">{filtered.map(record => <article className="background-card" key={record.id}>
                   <div className="background-preview"><Image size={26}/><span>BG · {record.values.type || "Chưa phân loại"}</span></div>
                   <div className="background-card-content"><div className="background-card-title"><span><small>{record.values.platform}</small><b>{record.values.brand}</b></span><button className="icon-button" onClick={() => openEdit(record)} aria-label="Sửa background"><Pencil size={16}/></button></div>
@@ -1326,7 +1134,7 @@ export default function App() {
               </section>
             ) : (
               <section className="data-panel">
-                <div className="panel-heading"><div><h2>{module === "titles" ? "Mẫu tiêu đề theo thương hiệu" : `Danh sách ${config.singular}`}</h2><p>{filtered.length} bản ghi được hiển thị</p></div>
+                <div className="panel-heading"><div><h2>{module === "titles" ? "Mẫu tiêu đề theo thương hiệu" : `Danh sách ${config.singular}`}</h2></div>
                   <div className="filters"><label className="table-search"><Search size={16}/><input placeholder="Tìm trong danh sách..." value={query} onChange={event => setQuery(event.target.value)}/></label>
                     {module === "titles" && <><label className="select-wrap"><select aria-label="Lọc title theo sàn" value={filterPlatform} onChange={event => setFilterPlatform(event.target.value)}><option value="all">Tất cả sàn</option><option value="TTS">TTS</option><option value="SHP">SHP</option></select><ChevronDown size={15}/></label><label className="select-wrap"><select aria-label="Lọc title theo brand" value={filterBrand} onChange={event => setFilterBrand(event.target.value)}><option value="all">Tất cả brand</option>{recordBrands.map(brand => <option key={brand} value={brand}>{brand}</option>)}</select><ChevronDown size={15}/></label></>}
                     {module === "hosts" && <label className="select-wrap"><select value={hostGroup} onChange={event => setHostGroup(event.target.value)}><option>ECO ID</option><option>CPD ID</option></select><ChevronDown size={15}/></label>}
@@ -1388,7 +1196,6 @@ export default function App() {
             </>}
           </section>}
 
-          {!isBackendEnabled && screen !== "dashboard" && <div className="page-footnote"><span className="connection-dot"/> Giao diện demo · Chưa kết nối Google Sheets hoặc Google Drive</div>}
         </main>
       </div>
       <nav className="mobile-bottom-nav" aria-label="Điều hướng nhanh">
@@ -1447,17 +1254,6 @@ export default function App() {
           <label className="form-field field-full"><span>Mô tả</span><textarea value={libraryDraft.description} onChange={event => setLibraryDraft(current => ({ ...current, description: event.target.value }))}/></label>
         </div></div>
         <div className="form-footer"><button type="button" className="outline-button" onClick={() => setLibraryModal(false)}>Hủy</button><button className="create-button"><Check size={16}/> Lưu vào thư viện</button></div>
-      </form></div>}
-
-      {editingTracking && <div className="form-overlay"><form className="small-modal" onSubmit={saveDashboardEdit}>
-        <div className="form-header"><div><span className="eyebrow">{division} · TỔNG QUAN</span><h2>Chỉnh sửa mục tracking</h2></div><button type="button" className="icon-button" onClick={() => setEditingTracking(null)} aria-label="Đóng"><X/></button></div>
-        <div className="form-content"><div className="form-grid">
-          <label className="form-field"><span>Trạng thái</span><input value={dashboardEditDraft.status} onChange={event => setDashboardEditDraft(current => ({ ...current, status: event.target.value }))}/></label>
-          <label className="form-field field-full"><span>Nội dung</span><textarea required value={dashboardEditDraft.content} onChange={event => setDashboardEditDraft(current => ({ ...current, content: event.target.value }))}/></label>
-          <label className="form-field"><span>Bắt đầu</span><input required value={dashboardEditDraft.startDate} onChange={event => setDashboardEditDraft(current => ({ ...current, startDate: event.target.value }))}/></label>
-          <label className="form-field"><span>Kết thúc</span><input required value={dashboardEditDraft.endDate} onChange={event => setDashboardEditDraft(current => ({ ...current, endDate: event.target.value }))}/></label>
-        </div></div>
-        <div className="form-footer"><button type="button" className="outline-button" onClick={() => setEditingTracking(null)}>Hủy</button><button className="create-button"><Check size={16}/> Lưu thay đổi</button></div>
       </form></div>}
 
       {accountModal && <div className="form-overlay"><form className="small-modal" onSubmit={saveAdminAccount}>

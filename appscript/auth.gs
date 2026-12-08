@@ -31,13 +31,12 @@ function adminLogin(username, password, requestedDivision) {
     role: directoryUser.role,
     passwordVersion: directoryUser.passwordVersion
   }), ADMIN_SESSION_SECONDS);
-  const bootstrap = buildLoginBootstrap_(token, directoryUser.role, requestedDivision);
+  cacheAccountAuthState_(directoryUser);
   return {
     success: true,
     token: token,
     username: directoryUser.username,
-    role: directoryUser.role,
-    bootstrap: bootstrap
+    role: directoryUser.role
   };
 }
 
@@ -145,6 +144,10 @@ function adminSaveUser(token, account) {
       existing.username === requester.username &&
       (existing.username !== username || Boolean(password) || existing.role !== role || !active));
     if (sessionInvalidated) CacheService.getScriptCache().remove(String(token));
+    CacheService.getScriptCache().remove(accountAuthCacheKey_(username));
+    if (originalUsername && originalUsername !== username) {
+      CacheService.getScriptCache().remove(accountAuthCacheKey_(originalUsername));
+    }
     writeAuditLog_(
       existing ? 'account-update' : 'account-create',
       '',
@@ -173,6 +176,7 @@ function adminDeleteUser(token, username) {
       ensureAnotherActiveSuperadmin_(sheet, user.rowNumber);
     }
     sheet.deleteRow(user.rowNumber);
+    CacheService.getScriptCache().remove(accountAuthCacheKey_(normalizedUsername));
     const sessionInvalidated = user.username === requester.username;
     if (sessionInvalidated) CacheService.getScriptCache().remove(String(token));
     writeAuditLog_('account-delete', '', 'LIST', user.rowNumber, normalizedUsername, requester.username);
@@ -205,6 +209,7 @@ function adminUpdateOwnProfile(token, profile) {
       sheet.getRange(current.rowNumber, 3).setValue(password);
       CacheService.getScriptCache().remove(String(token));
     }
+    CacheService.getScriptCache().remove(accountAuthCacheKey_(user.username));
     writeAuditLog_(
       password ? 'profile-password-update' : 'profile-avatar-update',
       '',
@@ -235,6 +240,7 @@ function adminSetUserActive(token, username, active) {
     const sheet = getAccountDirectorySheet_();
     ensureAccountActiveColumn_(sheet);
     sheet.getRange(directoryUser.rowNumber, 7).setValue(Boolean(active));
+    CacheService.getScriptCache().remove(accountAuthCacheKey_(normalizedUsername));
     writeAuditLog_(
       active ? 'account-activate' : 'account-deactivate',
       '',
@@ -258,25 +264,21 @@ function findAccountDirectoryUser_(username, includePassword) {
   const sheet = getAccountDirectorySheet_();
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return null;
-  const usernames = sheet.getRange(2, 2, lastRow - 1, 1).getDisplayValues();
-  const profiles = sheet.getRange(2, 4, lastRow - 1, 3).getDisplayValues();
-  const activeValues = sheet.getRange(2, 7, lastRow - 1, 1).getDisplayValues();
+  const rows = sheet.getRange(2, 2, lastRow - 1, 6).getDisplayValues();
   const normalizedUsername = normalizeUsername_(username);
   let matchedUser = null;
-  for (let index = 0; index < usernames.length; index++) {
-    if (normalizeUsername_(usernames[index][0]) !== normalizedUsername) continue;
+  for (let index = 0; index < rows.length; index++) {
+    if (normalizeUsername_(rows[index][0]) !== normalizedUsername) continue;
     if (matchedUser) throw new Error('userid bị trùng trong sheet LIST.');
     const rowNumber = index + 2;
-    const password = includePassword
-      ? String(sheet.getRange(rowNumber, 3).getDisplayValue() || '')
-      : '';
+    const password = includePassword ? String(rows[index][1] || '') : '';
     matchedUser = {
       rowNumber: rowNumber,
       username: normalizedUsername,
-      name: String(profiles[index][0] || '').trim(),
-      role: normalizeDirectoryRole_(profiles[index][1]),
-      avatar: String(profiles[index][2] || '').trim(),
-      active: isDirectoryUserActive_(activeValues[index][0]),
+      name: String(rows[index][2] || '').trim(),
+      role: normalizeDirectoryRole_(rows[index][3]),
+      avatar: String(rows[index][4] || '').trim(),
+      active: isDirectoryUserActive_(rows[index][5]),
       password: password,
       passwordVersion: password ? makeRowVersion_([normalizedUsername, password]) : ''
     };
@@ -370,17 +372,25 @@ function requireAdminAccess_(token, requiredRole) {
     throw new Error('Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.');
   }
   const username = normalizeUsername_(session.username);
-  let directoryUser = null;
+  const cache = CacheService.getScriptCache();
+  const authCacheKey = accountAuthCacheKey_(username);
+  let directoryUser = cache.get(authCacheKey);
   try {
-    directoryUser = findAccountDirectoryUser_(username, true);
+    directoryUser = directoryUser ? JSON.parse(directoryUser) : null;
   } catch (error) {
-    CacheService.getScriptCache().remove(String(token));
-    throw error;
+    cache.remove(authCacheKey);
+    directoryUser = null;
+  }
+  if (!directoryUser) {
+    const currentUser = findAccountDirectoryUser_(username, true);
+    if (currentUser) {
+      directoryUser = cacheAccountAuthState_(currentUser);
+    }
   }
   if (!directoryUser || !directoryUser.active || !directoryUser.password ||
     directoryUser.role !== session.role ||
     directoryUser.passwordVersion !== session.passwordVersion) {
-    CacheService.getScriptCache().remove(String(token));
+    cache.remove(String(token));
     throw new Error('Tài khoản đã bị khóa hoặc thay đổi quyền. Vui lòng đăng nhập lại.');
   }
   if (requiredRole === 'superadmin' && directoryUser.role !== 'superadmin') {
@@ -393,6 +403,27 @@ function requireAdminAccess_(token, requiredRole) {
     avatar: directoryUser.avatar,
     passwordVersion: directoryUser.passwordVersion
   };
+}
+
+function accountAuthCacheKey_(username) {
+  return 'admin-auth-user:' + normalizeUsername_(username);
+}
+
+function cacheAccountAuthState_(directoryUser) {
+  const authState = {
+    username: directoryUser.username,
+    role: directoryUser.role,
+    name: directoryUser.name,
+    avatar: directoryUser.avatar,
+    active: directoryUser.active,
+    passwordVersion: directoryUser.passwordVersion
+  };
+  CacheService.getScriptCache().put(
+    accountAuthCacheKey_(directoryUser.username),
+    JSON.stringify(authState),
+    ADMIN_USER_AUTH_CACHE_SECONDS
+  );
+  return authState;
 }
 
 function requireAdminDivisionAccess_(token, division) {
@@ -410,29 +441,3 @@ function requireAdminDivisionAccess_(token, division) {
   return user;
 }
 
-function buildLoginBootstrap_(token, role, requestedDivision) {
-  let division = String(requestedDivision || '').trim().toUpperCase();
-  if (role === 'admincpd') division = 'CPD';
-  if (role === 'adminpng') division = 'P&G';
-  if (division !== 'CPD' && division !== 'P&G') division = 'CPD';
-
-  const bootstrap = {
-    division: division,
-    schedules: [],
-    tracking: [],
-    error: ''
-  };
-  try {
-    bootstrap.schedules = adminListRecords(token, 'schedules', 'ECO ID', division);
-  } catch (error) {
-    bootstrap.error = 'Không thể tải lịch sau đăng nhập. Hãy bấm Làm mới.';
-  }
-  try {
-    bootstrap.tracking = adminListDashboardTracking(token, division);
-  } catch (error) {
-    bootstrap.error = bootstrap.error
-      ? bootstrap.error + ' Không thể tải tracking.'
-      : 'Không thể tải tracking sau đăng nhập. Hãy bấm Làm mới.';
-  }
-  return bootstrap;
-}

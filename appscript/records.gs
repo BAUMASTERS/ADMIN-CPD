@@ -5,7 +5,10 @@ function adminListRecords(token, section, hostGroup, division) {
       .reduce((records, source) => records.concat(listScheduleRecordsFromSheet_(source)), []);
   }
 
-  const spreadsheet = getAdminSpreadsheet_(division);
+  return adminListRecordsFromSpreadsheet_(getAdminSpreadsheet_(division), section, hostGroup);
+}
+
+function adminListRecordsFromSpreadsheet_(spreadsheet, section, hostGroup) {
   if (section === 'backgrounds' || section === 'titles') {
     const sheetName = section === 'backgrounds' ? 'BG' : 'TITLE';
     const sheet = requireSheet_(spreadsheet, sheetName);
@@ -51,6 +54,34 @@ function adminListRecords(token, section, hostGroup, division) {
   }
 
   throw new Error('Loại dữ liệu không được hỗ trợ.');
+}
+
+function adminBootstrapData(token, division) {
+  requireAdminDivisionAccess_(token, division);
+  const spreadsheet = division === 'CPD' ? getAdminSpreadsheet_(division) : null;
+  const schedules = division === 'CPD'
+    ? getScheduleSourcesForDivision_(division, spreadsheet)
+      .reduce((records, source) => records.concat(listScheduleRecordsFromSheet_(source)), [])
+    : getScheduleSourcesForDivision_(division)
+      .reduce((records, source) => records.concat(listScheduleRecordsFromSheet_(source)), []);
+  if (division === 'P&G') {
+    return {
+      division: division,
+      schedules: schedules,
+      backgrounds: [],
+      titles: [],
+      hostsEco: [],
+      hostsBas: []
+    };
+  }
+  return {
+    division: division,
+    schedules: schedules,
+    backgrounds: adminListRecordsFromSpreadsheet_(spreadsheet, 'backgrounds', ''),
+    titles: adminListRecordsFromSpreadsheet_(spreadsheet, 'titles', ''),
+    hostsEco: adminListRecordsFromSpreadsheet_(spreadsheet, 'hosts', 'ECO ID'),
+    hostsBas: adminListRecordsFromSpreadsheet_(spreadsheet, 'hosts', 'CPD ID')
+  };
 }
 
 function listScheduleRecordsFromSheet_(source) {
@@ -583,24 +614,27 @@ function getScheduleSourceSheetFromWebData_(spreadsheet, webDataSheet) {
   return requireSheet_(spreadsheet, sheetName);
 }
 
-function getScheduleSourcesForDivision_(division) {
+function getScheduleSourcesForDivision_(division, cpdSpreadsheet) {
   const normalizedDivision = String(division || '').trim().toUpperCase();
   if (normalizedDivision !== 'CPD' && normalizedDivision !== 'P&G') {
     throw new Error('Phải chọn division CPD hoặc P&G trước khi truy cập dữ liệu.');
   }
   const sources = [];
   if (normalizedDivision === 'CPD') {
-    const cpdSpreadsheet = SpreadsheetApp.openById(FORCE_SHADOW_ADMIN_SPREADSHEET_ID);
     sources.push({
       id: 'web-data',
-      sheet: requireSheet_(cpdSpreadsheet, ADMIN_WEB_DATA_SHEET_NAME)
+      sheet: requireSheet_(
+        cpdSpreadsheet || SpreadsheetApp.openById(FORCE_SHADOW_ADMIN_SPREADSHEET_ID),
+        ADMIN_WEB_DATA_SHEET_NAME
+      )
+    });
+  } else {
+    const megaSpreadsheet = SpreadsheetApp.openById(ADMIN_MEGA_SCHEDULE_SPREADSHEET_ID);
+    sources.push({
+      id: 'mega',
+      sheet: requireSheet_(megaSpreadsheet, ADMIN_MEGA_SCHEDULE_SHEET_NAME)
     });
   }
-  const megaSpreadsheet = SpreadsheetApp.openById(ADMIN_MEGA_SCHEDULE_SPREADSHEET_ID);
-  sources.push({
-    id: 'mega',
-    sheet: requireSheet_(megaSpreadsheet, ADMIN_MEGA_SCHEDULE_SHEET_NAME)
-  });
   return sources;
 }
 
