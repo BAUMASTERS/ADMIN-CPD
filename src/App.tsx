@@ -74,6 +74,25 @@ type LibraryItem = {
 type AdminAccount = { username: string; role: AdminRole; active: boolean; name?: string; avatar?: string; provisioned?: boolean };
 const CPD_BRANDS = ["3CE", "MNY", "GAR", "OAP", "DR.G"];
 const DEFAULT_LIVE_ROOMS = ["BAU", "CPD LED", "LED70"];
+const CPD_LIVE_ROOMS = [
+  "CPD LED", "BAU PREMIUM", "LED 70", "LED 70BVC",
+  "LED 130BVC", "BAU", "LED 110 T1", "LED 50 T1"
+];
+const CPD_IMPORTED_SCHEDULE_FIELDS = [
+  ["Sàn", "platform"],
+  ["Brand", "brand"],
+  ["Ngày", "date"],
+  ["Loại lịch", "type"],
+  ["Thứ", "day"],
+  ["Hour", "hour"],
+  ["Giờ bắt đầu", "startTime"],
+  ["Giờ kết thúc", "endTime"],
+  ["PIC", "pic"],
+  ["HOST", "sourceHost"],
+  ["ECO", "sourceEco"],
+  ["DUO/OP", "sourceDuoOp"],
+  ["KOL live", "kolLive"]
+] as const;
 const CPD_BRAND_LABELS: Record<string, string> = {
   "3CE": "3CE",
   "MNY": "MNY",
@@ -96,6 +115,22 @@ function scheduleSourceId(record: RecordItem) {
   if (/booking/i.test(type)) return "booking";
   if (/campaign/i.test(type)) return "campaign";
   return "web-data";
+}
+
+function isCpdMonthlyScheduleSource(sourceId?: string) {
+  return /^T(?:0?[1-9]|1[0-2])\.\d{4}$/.test(sourceId || "");
+}
+
+function getHostChoices(records: RecordItem[], currentValue: string) {
+  const choices = new Map<string, { name: string; code: string }>();
+  records.forEach(record => {
+    const name = (record.values.name || "").trim();
+    if (name) choices.set(name, { name, code: (record.values.hostCode || "").trim() });
+  });
+  currentValue.split("|").map(value => value.trim()).filter(Boolean).forEach(name => {
+    if (!choices.has(name)) choices.set(name, { name, code: "" });
+  });
+  return Array.from(choices.values());
 }
 
 function isScheduleKept(record: RecordItem) {
@@ -217,13 +252,13 @@ function getScheduleSessionEnd(group: ScheduleSessionGroup, year: number) {
 
 function getScheduleHostNames(record: RecordItem) {
   const isEco = (record.values.pic || "").trim().toUpperCase() === "ECO";
-  const fields = isEco
-    ? [record.values.hostEco, record.values.host, record.values.douHost]
-    : [record.values.host, record.values.douHost, record.values.hostEco];
-  const names = fields.flatMap(value => (value || "")
+  const host = isEco
+    ? record.values.hostEco || record.values.sourceEco || record.values.host || record.values.sourceHost
+    : record.values.host || record.values.sourceHost;
+  const names = (host || "")
     .split(/\t|\+|,|;|\||\n|\s{2,}/)
     .map(name => name.trim())
-    .filter(name => name && name.toUpperCase() !== "X"));
+    .filter(name => name && name.toUpperCase() !== "X" && (!isEco || name.toUpperCase() !== "ECO"));
   return [...new Map(names.map(name => [name.toLocaleLowerCase("vi"), name])).values()].join(" · ");
 }
 
@@ -286,7 +321,12 @@ function getDisplayValue(module: ModuleKey, record: RecordItem, key: string) {
   const value = record.values;
   if (module === "schedules" && key === "time") return `${value.startTime || "—"} – ${value.endTime || "—"}`;
   if (module === "schedules" && key === "host") {
-    return [value.host, value.pic ? `PIC: ${value.pic}` : ""].filter(Boolean).join(" · ") || "—";
+    const isEco = (value.pic || "").trim().toUpperCase() === "ECO";
+    const selectedHost = isEco
+      ? value.hostEco || value.sourceEco || value.host || value.sourceHost
+      : value.host || value.sourceHost;
+    const host = selectedHost?.trim().toUpperCase() === "ECO" ? "" : selectedHost;
+    return [host, value.pic ? `PIC: ${value.pic}` : ""].filter(Boolean).join(" · ") || "—";
   }
   if (module === "titles" && key === "flags") {
     return [["Mã host", value.hostFlag], ["Giờ", value.timeFlag], ["Ngày", value.dateFlag]]
@@ -370,6 +410,10 @@ export default function App() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState("");
   const [hostGroup, setHostGroup] = useState("ECO ID");
+  const [scheduleHostRecords, setScheduleHostRecords] = useState<{ eco: RecordItem[]; cpd: RecordItem[] }>({
+    eco: [],
+    cpd: []
+  });
   const [filterPlatform, setFilterPlatform] = useState("all");
   const [filterBrand, setFilterBrand] = useState("all");
   const [maxHostCodeLength, setMaxHostCodeLength] = useState(6);
@@ -567,6 +611,14 @@ export default function App() {
     ...records.map(record => record.values.room?.trim() || ""),
     formValues.room?.trim() || ""
   ].filter(Boolean))).sort((left, right) => left.localeCompare(right, "vi")), [records, formValues.room]);
+  const isCpdMonthlyScheduleEdit = division === "CPD" && module === "schedules" && isCpdMonthlyScheduleSource(editing?.sourceId);
+  const schedulePicIsEco = (formValues.pic || editing?.values.pic || "").trim().toUpperCase() === "ECO";
+  const scheduleHostField = schedulePicIsEco ? "hostEco" : "host";
+  const scheduleHostDirectory = schedulePicIsEco ? scheduleHostRecords.eco : scheduleHostRecords.cpd;
+  const scheduleHostChoices = useMemo(
+    () => getHostChoices(scheduleHostDirectory, formValues[scheduleHostField] || ""),
+    [scheduleHostDirectory, formValues[scheduleHostField], scheduleHostField]
+  );
 
   useEffect(() => {
     if (filterBrand !== "all" &&
@@ -711,6 +763,18 @@ export default function App() {
   }
 
   async function openEdit(record: RecordItem) {
+    if (division === "CPD" && module === "schedules" && isCpdMonthlyScheduleSource(record.sourceId)) {
+      try {
+        const [eco, cpd] = await Promise.all([
+          listRecords("hosts", division, "ECO ID"),
+          listRecords("hosts", division, "CPD ID")
+        ]);
+        setScheduleHostRecords({ eco, cpd });
+      } catch (error) {
+        setToast(`Không thể tải danh sách host: ${error instanceof Error ? error.message : "Lỗi không xác định"}`);
+        return;
+      }
+    }
     if (module === "titles" && platformFilterKey(record.values.platform || "") === "TTS") {
       try {
         const [ecoHosts, basHosts] = await Promise.all([
@@ -739,8 +803,34 @@ export default function App() {
     setFormOpen(true);
   }
 
+  function updateScheduleHostSelection(field: string, index: number, value: string) {
+    setFormValues(current => {
+      const hosts = (current[field] || "").split("|");
+      hosts[index] = value;
+      if (index === 0 && !value) hosts[1] = "";
+      return { ...current, [field]: hosts.filter(Boolean).join("|") };
+    });
+  }
+
   async function handleSave(event: FormEvent) {
     event.preventDefault();
+    if (isCpdMonthlyScheduleEdit) {
+      const hostValue = (formValues[scheduleHostField] || "").trim();
+      const hostParts = hostValue ? hostValue.split("|").map(value => value.trim()) : [];
+      const isDuoHost = (formValues.douHost || "").trim().toUpperCase() === "X";
+      if (isDuoHost && hostParts.length !== 2) {
+        setToast("Đã bật DUO HOST; hãy chọn đủ hai host.");
+        return;
+      }
+      if (isDuoHost && hostParts[0].toLocaleLowerCase("vi") === hostParts[1].toLocaleLowerCase("vi")) {
+        setToast("DUO HOST cần chọn hai host khác nhau.");
+        return;
+      }
+      if (!isDuoHost && hostParts.length > 1) {
+        setToast("Muốn chọn hai host, hãy bật DUO HOST.");
+        return;
+      }
+    }
     if (module === "titles") {
       const platform = platformFilterKey(editing?.values.platform || "");
       if (platform === "TTS" && getComposedTitleLength(formValues, maxHostCodeLength) > 32) {
@@ -1262,16 +1352,48 @@ export default function App() {
             <div className="upload-demo-copy"><span className="upload-icon"><FolderOpen size={19}/></span><span><b>Chọn thư mục background trên Drive</b><small>Drive mở riêng; lưu link hình vào record brand hiện có.</small></span></div>
             <a className="outline-button upload-button" href="https://drive.google.com/drive/folders/1V6Tf1TBKbll-lC8oE2ynatlP4PAX2QLd" target="_blank" rel="noreferrer"><FolderOpen size={15}/> Mở thư mục Background</a>
           </div>}
-          {module === "schedules" && editing && <div className="locked-record"><LockKeyhole size={15}/> {editing.values.date} · {editing.values.startTime}–{editing.values.endTime} · {editing.values.brand} <small>Ngày, sàn, brand, giờ và PIC được khóa</small></div>}
+          {module === "schedules" && editing && isCpdMonthlyScheduleEdit && <section className="schedule-source-details">
+            <header><b>Thông tin lịch import</b><span>Cột A:N · Chỉ xem</span></header>
+            <div className="schedule-source-grid">{CPD_IMPORTED_SCHEDULE_FIELDS.map(([label, key]) => (
+              <div key={key}><small>{label}</small><b>{editing.values[key] || "—"}</b></div>
+            ))}</div>
+          </section>}
+          {module === "schedules" && editing && !isCpdMonthlyScheduleEdit && <div className="locked-record"><LockKeyhole size={15}/> {editing.values.date} · {editing.values.startTime}–{editing.values.endTime} · {editing.values.brand} <small>Ngày, sàn, brand, giờ và PIC được khóa</small></div>}
           {module === "backgrounds" && editing && <div className="locked-record"><LockKeyhole size={15}/> {editing.values.platform} · {editing.values.brand}<small>Record brand được khóa, chỉ sửa phần background</small></div>}
           {module === "titles" && editing && <div className="locked-record"><LockKeyhole size={15}/> {editing.values.platform} · {editing.values.brand}<small>Không thể đổi sàn/thương hiệu hoặc thêm/xóa title. Shopee cần tránh các cụm từ tuyệt đối, kéo giao dịch ra ngoài nền tảng và nội dung nhạy cảm/hàng cấm.</small></div>}
           {Array.from(new Set(config.fields.map(field => field.group || "Thông tin"))).map(group => <section className="form-section" key={group}><h3>{group}</h3><div className="form-grid">
             {config.fields.filter(field => (field.group || "Thông tin") === group).map(field => {
-              const options = field.key === "room" ? ["", ...roomOptions] : field.options || [];
+              if (isCpdMonthlyScheduleEdit &&
+                (field.key === "host" || field.key === "hostEco") &&
+                field.key !== scheduleHostField) return null;
+              const currentRoom = (formValues.room || "").trim();
+              const options = field.key === "room"
+                ? ["", ...(isCpdMonthlyScheduleEdit ? CPD_LIVE_ROOMS : roomOptions)]
+                : field.options || [];
+              const hostParts = (formValues[field.key] || "").split("|");
+              const showSecondHost = (formValues.douHost || "").trim().toUpperCase() === "X" || hostParts.length > 1;
               return <label className={`form-field ${field.type === "textarea" ? "field-full" : ""}`} key={field.key}>
                 <span>{field.label}{field.required && <i> *</i>}</span>
-                {field.type === "textarea" ? <textarea required={field.required} value={formValues[field.key] || ""} placeholder={field.hint || ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}/> :
-                  field.type === "select" ? <select required={field.required} value={formValues[field.key] ?? options[0] ?? ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}>{options.map(option => <option key={option} value={option}>{field.key === "isKeep" ? (option === "1" ? "Giữ phiên" : "Không giữ") : field.key === "status" ? (option === "" ? "Không đặt trạng thái" : option === "cancel" ? "Hủy khung" : option) : field.key === "room" && option === "" ? "Chưa chọn phòng" : field.key.endsWith("Flag") ? (option === "1" ? "Có" : "Không") : option}</option>)}</select> :
+                {isCpdMonthlyScheduleEdit && field.key === scheduleHostField ? <>
+                  <select value={hostParts[0] || ""} onChange={event => updateScheduleHostSelection(field.key, 0, event.target.value)}>
+                    <option value="">Chọn host</option>
+                    {scheduleHostChoices.map(choice => <option key={choice.name} value={choice.name}>{choice.name}{choice.code ? ` · ${choice.code}` : ""}</option>)}
+                  </select>
+                  {showSecondHost && <select value={hostParts[1] || ""} onChange={event => updateScheduleHostSelection(field.key, 1, event.target.value)}>
+                    <option value="">Chọn host thứ hai</option>
+                    {scheduleHostChoices.map(choice => <option key={choice.name} value={choice.name}>{choice.name}{choice.code ? ` · ${choice.code}` : ""}</option>)}
+                  </select>}
+                  <small>{schedulePicIsEco ? "Lưu vào HOST ECO (cột Q)." : "Lưu vào HOST (cột O)."} Khi DUO HOST bật, chọn đủ hai host.</small>
+                </> : isCpdMonthlyScheduleEdit && field.key === "douHost" ? <>
+                  <select value={(formValues.douHost || "").trim().toUpperCase() === "X" ? "X" : ""} onChange={event => setFormValues(current => ({ ...current, douHost: event.target.value }))}>
+                    <option value="">Không</option><option value="X">Có (X)</option>
+                  </select>
+                  <small>Lưu dấu X vào cột P để ghép hai host bằng dấu |.</small>
+                </> : field.type === "textarea" ? <textarea required={field.required} value={formValues[field.key] || ""} placeholder={field.hint || ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}/> :
+                  field.type === "select" ? <select required={field.required} value={formValues[field.key] ?? options[0] ?? ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}>
+                    {isCpdMonthlyScheduleEdit && field.key === "room" && currentRoom && !CPD_LIVE_ROOMS.includes(currentRoom) && <option value={currentRoom} disabled>Giá trị cũ: {currentRoom}</option>}
+                    {options.map(option => <option key={option} value={option}>{field.key === "isKeep" ? (option === "1" ? "Giữ phiên" : "Không giữ") : field.key === "status" ? (option === "" ? "Không đặt trạng thái" : option === "cancel" ? "Hủy khung" : option) : field.key === "room" && option === "" ? "Chưa chọn phòng" : field.key.endsWith("Flag") ? (option === "1" ? "Có" : "Không") : option}</option>)}
+                  </select> :
                     <input type={field.type === "time" ? "time" : "text"} required={field.required} value={formValues[field.key] || ""} placeholder={field.hint || ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}/>}
                 {field.hint && <small>{field.hint}</small>}
               </label>;

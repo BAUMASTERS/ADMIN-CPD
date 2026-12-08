@@ -88,7 +88,7 @@ function listScheduleRecordsFromSheet_(source) {
   const sheet = source.sheet;
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return [];
-  const columnIndexes = getScheduleColumnIndexes_(sheet);
+  const columnIndexes = getScheduleColumnIndexes_(sheet, source.id);
   const width = Math.max(sheet.getLastColumn(), 20);
   return sheet.getRange(2, 1, lastRow - 1, width).getDisplayValues()
     .map((row, index) => {
@@ -280,11 +280,12 @@ function adminDeleteRecord(token, section, hostGroup, rowNumber, version, divisi
 
 function saveScheduleRecord_(record, division) {
   const sourceId = record.sourceId || 'mega';
-  const sheet = getScheduleSheetBySource_(sourceId, division);
-  if (sourceId === 'web-data' && sheet.getName() === ADMIN_WEB_DATA_SHEET_NAME) {
-    throw new Error('WEB_DATA chỉ dùng để đọc. Hãy lưu lịch vào sheet nguồn được công thức A2 tham chiếu.');
+  if (sourceId === 'web-data') {
+    throw new Error('Nguồn lịch đã thay đổi. Hãy tải lại danh sách trước khi chỉnh sửa.');
   }
-  const columnIndexes = getScheduleColumnIndexes_(sheet);
+  const sheet = getScheduleSheetBySource_(sourceId, division);
+  const isCpdMonthlySource = isCpdMonthlyScheduleSource_(sourceId);
+  const columnIndexes = getScheduleColumnIndexes_(sheet, sourceId);
   const width = Math.max(sheet.getLastColumn(), 20);
   const values = record.values;
   const editableFields = ['host', 'douHost', 'hostEco', 'room', 'status', 'isKeep'];
@@ -295,9 +296,7 @@ function saveScheduleRecord_(record, division) {
   if (!Number.isInteger(listedRowNumber) || listedRowNumber < 2) {
     throw new Error('Bản ghi lịch không còn tồn tại. Hãy tải lại danh sách.');
   }
-  const rowNumber = sourceId === 'web-data'
-    ? findScheduleSourceRow_(record, sheet, columnIndexes, width)
-    : listedRowNumber;
+  const rowNumber = listedRowNumber;
   if (rowNumber > sheet.getLastRow()) {
     throw new Error('Bản ghi lịch không còn tồn tại. Hãy tải lại danh sách.');
   }
@@ -313,47 +312,109 @@ function saveScheduleRecord_(record, division) {
     values,
     currentValues,
     editableFields,
-    ['platform', 'brand', 'date', 'type', 'startTime', 'endTime', 'pic', 'kolLive', 'day', 'hour']
+    ['platform', 'brand', 'date', 'type', 'startTime', 'endTime', 'pic', 'kolLive', 'day', 'hour',
+      'sourceHost', 'sourceEco', 'sourceDuoOp']
   );
+  if (isCpdMonthlySource) {
+    validateCpdMonthlyScheduleUpdate_(values, currentValues, sheet.getParent());
+  }
 
   const fieldsToWrite = editableFields.filter(key => Object.prototype.hasOwnProperty.call(values, key));
   const columns = fieldsToWrite.map(key => columnIndexes[key] + 1);
+  if (isCpdMonthlySource && columns.some(column => column < 15 || column > 20)) {
+    throw new Error('Lịch CPD chỉ được cập nhật trong phạm vi cột O:T.');
+  }
   const updatedValues = fieldsToWrite.map(key => cleanText_(values[key], key));
   writeRowCells_(sheet, rowNumber, columns, updatedValues);
 }
 
-function findScheduleSourceRow_(record, sheet, columnIndexes, width) {
-  const lastRow = sheet.getLastRow();
-  if (lastRow < 2) throw new Error('Sheet lịch nguồn chưa có dữ liệu.');
-  const immutableFields = ['platform', 'brand', 'date', 'type', 'startTime', 'endTime', 'pic', 'kolLive', 'day', 'hour'];
-  const rows = sheet.getRange(2, 1, lastRow - 1, width).getDisplayValues();
-  const matches = [];
-  rows.forEach(function(row, index) {
-    const matchesImmutableValues = immutableFields.every(function(key) {
-      if (!Object.prototype.hasOwnProperty.call(record.values, key)) return true;
-      return String(record.values[key] || '') === String(row[columnIndexes[key]] || '');
-    });
-    if (matchesImmutableValues && getScheduleRowVersion_('web-data', row) === record.version) {
-      matches.push(index + 2);
+function validateCpdMonthlyScheduleUpdate_(values, currentValues, spreadsheet) {
+  const duoHost = String(values.douHost || '').trim().toUpperCase();
+  if (duoHost !== '' && duoHost !== 'X') {
+    throw new Error('DUO HOST chỉ nhận giá trị X hoặc để trống.');
+  }
+
+  const pic = String(currentValues.pic || '').trim().toUpperCase();
+  const hostKey = pic === 'ECO' ? 'hostEco' : 'host';
+  if (pic === 'ECO' &&
+    String(values.host || '') !== String(currentValues.host || '')) {
+    throw new Error('Với PIC ECO, tên host cần cập nhật ở cột HOST ECO.');
+  }
+  if (pic !== 'ECO' &&
+    String(values.hostEco || '') !== String(currentValues.hostEco || '')) {
+    throw new Error('Cột HOST ECO chỉ được cập nhật khi PIC là ECO.');
+  }
+  const hostValue = cleanText_(values[hostKey], hostKey);
+  const hostParts = hostValue ? hostValue.split('|').map(function(value) { return value.trim(); }) : [];
+  if (hostParts.some(function(value) { return !value; })) {
+    throw new Error('Mỗi host trong cột HOST phải được chọn riêng, phân cách bằng dấu |.');
+  }
+  if (duoHost === 'X' && hostParts.length !== 2) {
+    throw new Error('Đã bật DUO HOST; hãy chọn đúng hai host.');
+  }
+  if (duoHost === 'X' && hostParts[0].toLocaleLowerCase() === hostParts[1].toLocaleLowerCase()) {
+    throw new Error('DUO HOST cần chọn hai host khác nhau.');
+  }
+  if (duoHost !== 'X' && hostParts.length > 1) {
+    throw new Error('Muốn chọn hai host, hãy bật DUO HOST.');
+  }
+
+  if (hostValue !== String(currentValues[hostKey] || '') && hostParts.length) {
+    const hostGroup = pic === 'ECO' ? 'ECO ID' : 'CPD ID';
+    const hostNames = getScheduleHostNames_(spreadsheet, hostGroup);
+    if (hostParts.some(function(name) { return hostNames.indexOf(name) === -1; })) {
+      throw new Error('Chỉ được chọn host có trong danh sách mã host của division CPD.');
     }
-  });
-  if (!matches.length) {
-    throw new Error('Không tìm thấy khung gốc tương ứng trong sheet lịch nguồn. Hãy tải lại danh sách.');
   }
-  if (matches.length > 1) {
-    throw new Error('Có nhiều khung lịch trùng dữ liệu trong sheet nguồn; không thể xác định an toàn khung cần lưu.');
+
+  const allowedRooms = [
+    'CPD LED', 'BAU PREMIUM', 'LED 70', 'LED 70BVC',
+    'LED 130BVC', 'BAU', 'LED 110 T1', 'LED 50 T1'
+  ];
+  const room = String(values.room || '').trim();
+  if (room && allowedRooms.indexOf(room) === -1 && room !== String(currentValues.room || '').trim()) {
+    throw new Error('Phòng live không nằm trong danh sách lựa chọn được phép.');
   }
-  return matches[0];
+}
+
+function getScheduleHostNames_(spreadsheet, hostGroup) {
+  const hostConfig = getHostConfig_(spreadsheet, hostGroup);
+  const lastRow = hostConfig.sheet.getLastRow();
+  if (lastRow < 2) return [];
+  return hostConfig.sheet.getRange(2, hostConfig.nameColumn, lastRow - 1, 1)
+    .getDisplayValues()
+    .map(function(row) { return String(row[0] || '').trim(); })
+    .filter(Boolean);
 }
 
 function getScheduleRowVersion_(sourceId, row) {
-  const versionRow = sourceId === 'web-data'
-    ? row.slice(0, ADMIN_SCHEDULE_SOURCE_WIDTH)
-    : row;
-  return makeRowVersion_([sourceId, versionRow]);
+  return makeRowVersion_([sourceId, row]);
 }
 
-function getScheduleColumnIndexes_(sheet) {
+function getScheduleColumnIndexes_(sheet, sourceId) {
+  if (isCpdMonthlyScheduleSource_(sourceId)) {
+    return {
+      platform: 0,
+      brand: 1,
+      date: 2,
+      type: 3,
+      day: 4,
+      hour: 5,
+      startTime: 6,
+      endTime: 7,
+      pic: 8,
+      sourceHost: 9,
+      sourceEco: 10,
+      sourceDuoOp: 11,
+      kolLive: 12,
+      host: 14,
+      douHost: 15,
+      hostEco: 16,
+      room: 17,
+      status: 18,
+      isKeep: 19
+    };
+  }
   const aliases = {
     platform: ['platform', 'sàn', 'sàn live', 'nền tảng'],
     brand: ['brand', 'tên brand', 'thương hiệu'],
@@ -582,36 +643,21 @@ function appendRowNumber_(sheet, firstDataRow) {
 }
 
 function getSectionSheet_(spreadsheet, section, hostGroup, division) {
-  if (section === 'schedules') return getScheduleSheetForDivision_(division);
+  if (section === 'schedules') throw new Error('Không được xóa lịch đã import từ brand.');
   if (section === 'backgrounds') return requireSheet_(spreadsheet, 'BG');
   if (section === 'titles') return requireSheet_(spreadsheet, 'TITLE');
   if (section === 'hosts') return getHostConfig_(spreadsheet, hostGroup).sheet;
   throw new Error('Loại dữ liệu không được hỗ trợ.');
 }
 
-function getScheduleSheetForDivision_(division) {
-  return getScheduleSheetBySource_('mega', division);
-}
-
 function getScheduleSheetBySource_(sourceId, division) {
   const source = getScheduleSourcesForDivision_(division).find(item => item.id === sourceId);
   if (!source) throw new Error('Nguồn lịch không hợp lệ hoặc không thuộc division đang làm việc.');
-  return sourceId === 'web-data'
-    ? getScheduleSourceSheetFromWebData_(source.sheet.getParent(), source.sheet)
-    : source.sheet;
+  return source.sheet;
 }
 
-function getScheduleSourceSheetFromWebData_(spreadsheet, webDataSheet) {
-  const formula = webDataSheet.getRange('A2').getFormula();
-  const match = formula.match(/(?:'((?:[^']|'')+)'|([A-Za-z0-9_. -]+))!\s*\$?A\s*:\s*\$?T/i);
-  if (!match) {
-    throw new Error('Không thể xác định sheet lịch nguồn từ công thức WEB_DATA!A2.');
-  }
-  const sheetName = (match[1] || match[2]).replace(/''/g, "'").trim();
-  if (sheetName === ADMIN_WEB_DATA_SHEET_NAME) {
-    throw new Error('WEB_DATA không thể là sheet ghi lịch; công thức A2 phải tham chiếu sheet nguồn.');
-  }
-  return requireSheet_(spreadsheet, sheetName);
+function isCpdMonthlyScheduleSource_(sourceId) {
+  return /^T(?:0?[1-9]|1[0-2])\.\d{4}$/.test(String(sourceId || ''));
 }
 
 function getScheduleSourcesForDivision_(division, cpdSpreadsheet) {
@@ -621,12 +667,21 @@ function getScheduleSourcesForDivision_(division, cpdSpreadsheet) {
   }
   const sources = [];
   if (normalizedDivision === 'CPD') {
-    sources.push({
-      id: 'web-data',
-      sheet: requireSheet_(
-        cpdSpreadsheet || SpreadsheetApp.openById(FORCE_SHADOW_ADMIN_SPREADSHEET_ID),
-        ADMIN_WEB_DATA_SHEET_NAME
-      )
+    const spreadsheet = cpdSpreadsheet || SpreadsheetApp.openById(FORCE_SHADOW_ADMIN_SPREADSHEET_ID);
+    const monthlySheets = spreadsheet.getSheets()
+      .filter(function(sheet) { return isCpdMonthlyScheduleSource_(sheet.getName()); })
+      .sort(function(left, right) {
+        const leftMatch = left.getName().match(/^T(\d{1,2})\.(\d{4})$/);
+        const rightMatch = right.getName().match(/^T(\d{1,2})\.(\d{4})$/);
+        const leftDate = Number(leftMatch[2]) * 12 + Number(leftMatch[1]);
+        const rightDate = Number(rightMatch[2]) * 12 + Number(rightMatch[1]);
+        return leftDate - rightDate;
+      });
+    if (!monthlySheets.length) {
+      throw new Error('Không tìm thấy sheet lịch CPD theo mẫu tên T{tháng}.{năm}, ví dụ T12.2026.');
+    }
+    monthlySheets.forEach(function(sheet) {
+      sources.push({ id: sheet.getName(), sheet: sheet });
     });
   } else {
     const megaSpreadsheet = SpreadsheetApp.openById(ADMIN_MEGA_SCHEDULE_SPREADSHEET_ID);

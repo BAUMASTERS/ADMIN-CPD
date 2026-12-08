@@ -13,13 +13,15 @@ function demoDate(offsetDays: number) {
   return `${String(date.getDate()).padStart(2, "0")}/${String(date.getMonth() + 1).padStart(2, "0")}/${date.getFullYear()}`;
 }
 
+const demoScheduleSourceId = `T${new Date().getMonth() + 1}.${new Date().getFullYear()}`;
+
 const seed: Record<ModuleKey, RecordItem[]> = {
   schedules: [
-    { id: "sch-001", rowNumber: 2, version: "demo-1", values: { date: demoDate(0), startTime: "07:00", endTime: "12:00", type: "Lịch hằng ngày", studio: "CPD", platform: "TikTok", brand: "3CE", host: "Nguyễn A", pic: "BAS", room: "BAU", status: "", isKeep: "1" } },
-    { id: "sch-002", rowNumber: 3, version: "demo-2", values: { date: demoDate(0), startTime: "12:00", endTime: "18:00", type: "Lịch hằng ngày", studio: "CPD", platform: "TikTok", brand: "3CE", host: "Nguyễn C", pic: "BAS", douHost: "X", hostEco: "Trần D", room: "CPD LED", status: "", isKeep: "1" } },
-    { id: "sch-003", rowNumber: 4, version: "demo-3", values: { date: demoDate(0), startTime: "18:00", endTime: "00:00", type: "Lịch hằng ngày", studio: "CPD", platform: "TikTok", brand: "3CE", host: "Nguyễn E", pic: "BAS", douHost: "X", hostEco: "Trần F", room: "LED70", status: "", isKeep: "0" } },
-    { id: "sch-004", rowNumber: 5, version: "demo-4", values: { date: demoDate(4), startTime: "10:00", endTime: "12:00", type: "Lịch campaign", studio: "Studio Q8", platform: "TikTok", brand: "OAP", host: "Nguyễn G", pic: "Trần H", room: "P110 L1", status: "Sắp live", isKeep: "0" } },
-    { id: "sch-005", rowNumber: 6, version: "demo-5", values: { date: demoDate(6), startTime: "19:00", endTime: "21:00", type: "Booking host", studio: "Studio thuê ngoài", platform: "Shopee", brand: "Dr.G", host: "Nguyễn I", pic: "Trần K", room: "SemiMega 3CE", status: "Đang hoạt động", isKeep: "0" } }
+    { id: "sch-001", rowNumber: 2, sourceId: demoScheduleSourceId, version: "demo-1", values: { date: demoDate(0), startTime: "07:00", endTime: "12:00", day: "Tue", hour: "3", type: "Lịch hằng ngày", studio: "CPD", platform: "TikTok", brand: "3CE", pic: "BAS", sourceHost: "TRÚC NGUYỄN", sourceEco: "", sourceDuoOp: "", kolLive: "", host: "Trần B", douHost: "", hostEco: "", room: "BAU", status: "", isKeep: "1" } },
+    { id: "sch-002", rowNumber: 3, sourceId: demoScheduleSourceId, version: "demo-2", values: { date: demoDate(0), startTime: "12:00", endTime: "18:00", day: "Tue", hour: "3", type: "Lịch hằng ngày", studio: "CPD", platform: "TikTok", brand: "3CE", pic: "BAS", sourceHost: "KIM PHÚC", sourceEco: "", sourceDuoOp: "x", kolLive: "", host: "Trần B|Nguyễn C", douHost: "X", hostEco: "", room: "CPD LED", status: "", isKeep: "1" } },
+    { id: "sch-003", rowNumber: 4, sourceId: demoScheduleSourceId, version: "demo-3", values: { date: demoDate(0), startTime: "18:00", endTime: "00:00", day: "Tue", hour: "3", type: "Lịch hằng ngày", studio: "CPD", platform: "TikTok", brand: "3CE", pic: "ECO", sourceHost: "ECO", sourceEco: "DIỄM CHÂU", sourceDuoOp: "", kolLive: "", host: "", douHost: "", hostEco: "Nguyễn A", room: "LED70", status: "", isKeep: "0" } },
+    { id: "sch-004", rowNumber: 5, sourceId: demoScheduleSourceId, version: "demo-4", values: { date: demoDate(4), startTime: "10:00", endTime: "12:00", day: "Sat", hour: "2", type: "Lịch campaign", studio: "Studio Q8", platform: "TikTok", brand: "OAP", pic: "BAS", sourceHost: "NGUYỄN G", sourceEco: "", sourceDuoOp: "", kolLive: "", host: "Nguyễn C", douHost: "", hostEco: "", room: "P110 L1", status: "Sắp live", isKeep: "0" } },
+    { id: "sch-005", rowNumber: 6, sourceId: demoScheduleSourceId, version: "demo-5", values: { date: demoDate(6), startTime: "19:00", endTime: "21:00", day: "Mon", hour: "2", type: "Booking host", studio: "Studio thuê ngoài", platform: "Shopee", brand: "Dr.G", pic: "BAS", sourceHost: "NGUYỄN I", sourceEco: "", sourceDuoOp: "", kolLive: "", host: "Trần B", douHost: "", hostEco: "", room: "SemiMega 3CE", status: "Đang hoạt động", isKeep: "0" } }
   ],
   backgrounds: [
     { id: "bg-001", rowNumber: 2, version: "demo-1", values: { platform: "Shopee", brand: "3CE", type: "Main", link1: "Google Drive", note1: "Background chính", sharedNote: "Đã duyệt" } },
@@ -31,7 +33,8 @@ const seed: Record<ModuleKey, RecordItem[]> = {
   ],
   hosts: [
     { id: "host-001", rowNumber: 2, version: "demo-1", values: { name: "Nguyễn A", hostCode: "ECO001" } },
-    { id: "host-002", rowNumber: 3, version: "demo-2", values: { name: "Trần B", hostCode: "CPD012" } }
+    { id: "host-002", rowNumber: 3, version: "demo-2", values: { name: "Trần B", hostCode: "CPD012" } },
+    { id: "host-003", rowNumber: 4, version: "demo-3", values: { name: "Nguyễn C", hostCode: "CPD013" } }
   ]
 };
 
@@ -40,6 +43,7 @@ const dataByDivision: Record<Division, Record<ModuleKey, RecordItem[]>> = {
   CPD: structuredClone(seed),
   "P&G": structuredClone(seed)
 };
+dataByDivision["P&G"].schedules = dataByDivision["P&G"].schedules.map(record => ({ ...record, sourceId: "mega" }));
 
 const wait = (ms = 180) => new Promise(resolve => setTimeout(resolve, ms));
 

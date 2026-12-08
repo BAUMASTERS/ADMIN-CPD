@@ -13,12 +13,12 @@ Frontend React/Vite là giao diện quản trị; Apps Script chỉ chứa backe
 
 ## Giao diện quản trị
 
-- Dashboard là màn hình vận hành trong ngày: tổng số phiên, số phiên đang live và số phiên đã kết thúc theo giờ hiện tại; ngày được làm nổi bật. Có lối tắt tới Background, Title và Mã host. Tracking không còn hiển thị trong Tổng quan.
+- Dashboard là màn hình vận hành trong ngày: tổng số phiên, số phiên đang live và số phiên đã kết thúc theo giờ hiện tại; ngày được làm nổi bật. Có lối tắt tới các phân hệ trong menu. Tracking không còn hiển thị trong Tổng quan.
 - Bản desktop có sidebar bấm để thu gọn/mở rộng; division CPD/P&G chọn được ngay từ workspace switcher.
 - Bản mobile ưu tiên thao tác nhanh một tay; dashboard và lịch ngày được trình bày thành các hàng/card chạm được.
 - Mặc định dùng giao diện sáng; chế độ tối vẫn có thể bật thủ công. Bản làm mới giữ nguyên màu nhấn chủ đạo hiện hành.
 - Chọn division CPD/P&G; dữ liệu mẫu tách biệt theo division.
-- Lịch chỉ có chế độ ngày. CPD đọc từ `WEB_DATA`; lịch mega không còn được gộp vào lịch CPD. P&G tiếp tục dùng nguồn lịch hiện có. Các khung được nhóm theo cùng ngày, sàn và brand; `ISKEEP=1` chỉ đánh dấu trạng thái giữ phiên, không làm gộp bản ghi. Mỗi khung vẫn mở/sửa độc lập và cho phép cập nhật host BAS, host bổ sung, host ECO, phòng, trạng thái và ISKEEP. Bộ lọc CPD chỉ gồm 3CE, MNY, GAR, OAP và DR.G.
+- Lịch chỉ có chế độ ngày. CPD đọc trực tiếp các sheet tháng có tên `T{tháng}.{năm}` (ví dụ `T12.2026`, `T1.2027`); P&G tiếp tục dùng nguồn lịch hiện có. Tab `WEB_DATA` không được đọc hoặc ghi. Khi sửa lịch CPD, cột A:N chỉ đọc và backend chỉ cập nhật cột O:T. HOST được chọn từ danh sách host; bật `DUO HOST` sẽ lưu hai host trong HOST, phân cách bằng `|`. HOST ECO chỉ dùng khi PIC là ECO. Phòng CPD gồm CPD LED, BAU PREMIUM, LED 70, LED 70BVC, LED 130BVC, BAU, LED 110 T1 và LED 50 T1. Các khung được nhóm theo cùng ngày, sàn và brand; `ISKEEP=1` chỉ đánh dấu trạng thái giữ phiên, không làm gộp bản ghi. Bộ lọc CPD chỉ gồm 3CE, MNY, GAR, OAP và DR.G.
 - Kết quả đọc từ Apps Script được cache trong bộ nhớ và sessionStorage tối đa 5 phút để chuyển mục nhanh hơn; nút Làm mới luôn tải lại và thao tác ghi sẽ vô hiệu cache. Dữ liệu demo không chờ giả lập khi đọc.
 - Đăng nhập chỉ xác thực phiên; ngay sau đó frontend tải một batch gồm lịch, Background, Title và hai danh sách host. Dữ liệu đọc được cache tối đa 5 phút trong `sessionStorage` theo tài khoản/division để hiển thị tức thì ở lần mở lại và chuyển module nhanh; thao tác ghi làm mới cache.
 - Thư viện sheet được lưu trong tab `LIBRARY` của workbook CPD. Chỉ superadmin được thêm/sửa/xóa; admin CPD/P&G chỉ xem các mục thuộc division của mình. Mục library có thể lưu liên kết Google Sheet thật.
@@ -33,7 +33,7 @@ Frontend React/Vite là giao diện quản trị; Apps Script chỉ chứa backe
 
 Khi Vercel chưa cấu hình `VITE_API_BASE_URL`, các nhãn “demo” hoặc “mô phỏng” có nghĩa thao tác chưa được lưu vào Google Sheets/Drive và vai trò chưa được xác thực.
 
-Spreadsheet `1Wqkll2nltkSJ593bgmDKbWgwXcS59nzzsdR7cqY3h8E` là nguồn dữ liệu CPD; lịch đọc từ tab `WEB_DATA` (chỉ đọc) và dò cột theo header (`PLATFORM`, `BRAND`, `DATE`, `START TIME`, `END TIME`, `PIC`, `HOST`, `ECO`, `DUO/OP`, `KOL live`). Khi lưu lịch CPD, backend lấy tên sheet nguồn từ công thức `WEB_DATA!A2` (ví dụ `T10.2026!A:T`) và chỉ cập nhật đúng dòng gốc tương ứng; không ghi vào vùng kết quả lọc `WEB_DATA`. Title, Background và mã host đọc từ các tab tương ứng. Lịch P&G và tài khoản admin dùng chung workbook `1h2Np6UVDI6RmjBtJyZByi8gaDapV9g-RtNvElzpDc4U`; lịch đọc sheet `LỊCH SẮP TỚI`, tài khoản đọc sheet `LIST`.
+Spreadsheet `1Wqkll2nltkSJ593bgmDKbWgwXcS59nzzsdR7cqY3h8E` là nguồn dữ liệu CPD. Backend chỉ nhận diện các sheet lịch tháng theo mẫu `T{tháng}.{năm}` và đọc trực tiếp các cột A:T; tab `WEB_DATA` không được truy cập. Khi lưu lịch CPD, chỉ các cột O:T được phép ghi và dữ liệu A:N được kiểm tra để ngăn sửa đồng thời. Title, Background và mã host đọc từ các tab tương ứng. Lịch P&G và tài khoản admin dùng chung workbook `1h2Np6UVDI6RmjBtJyZByi8gaDapV9g-RtNvElzpDc4U`; lịch đọc sheet `LỊCH SẮP TỚI`, tài khoản đọc sheet `LIST`.
 
 ## Apps Script
 
@@ -49,7 +49,7 @@ Backend giới hạn thử mật khẩu sai theo tài khoản và phiên token t
 
 ## Quyền dữ liệu
 
-- Lịch `WEB_DATA` chỉ dành cho CPD và chỉ đọc; thao tác sửa ghi vào sheet tháng mà công thức `WEB_DATA!A2` tham chiếu. Lịch P&G đọc từ sheet lịch hiện có. Không thể tạo hoặc xóa lịch; các trường định danh và PIC phải giữ nguyên. Có thể chỉnh host của từng khung, phòng, trạng thái và ISKEEP; trạng thái để trống nghĩa là chưa đặt, còn `cancel` hủy khung đó. Các khung được nhóm theo ngày/sàn/brand nhưng vẫn là những bản ghi riêng.
+- Lịch CPD đọc từ các sheet tháng `T{tháng}.{năm}`; `WEB_DATA` bất khả xâm phạm và không được đọc/ghi. Không thể tạo hoặc xóa lịch; cột A:N chỉ đọc. Backend chỉ cho phép cập nhật cột O:T: HOST, DUO HOST, HOST ECO, ROOM, STATUS và KEEP. HOST được chọn từ danh sách host; khi DUO HOST là `X`, phải chọn đúng hai host và lưu bằng dấu `|`. HOST ECO chỉ sửa khi PIC là ECO. ROOM dùng các lựa chọn CPD đã cấu hình; trạng thái để trống nghĩa là chưa đặt, còn `cancel` hủy khung đó. Lịch P&G tiếp tục đọc từ sheet lịch hiện có. Các khung được nhóm theo ngày/sàn/brand nhưng vẫn là những bản ghi riêng.
 - Background: chỉ sửa record hiện có; không thể thêm/xóa record riêng.
 - Title: chỉ sửa title và các tùy chọn ghép trên record có sẵn; không thể thêm hoặc xóa. Sàn và thương hiệu được giữ nguyên.
 - Host: có thể tạo, sửa, xóa. ECO dùng sheet `ECO ID` cột C:D; BAS dùng sheet `CPD ID` cột B:C.
