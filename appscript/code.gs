@@ -64,7 +64,7 @@ function doPost(event) {
 function dispatchApiAction_(action, payload) {
   switch (action) {
     case 'adminLogin':
-      return adminLogin(payload.username, payload.password);
+      return adminLogin(payload.username, payload.password, payload.division);
     case 'adminLogout':
       return adminLogout(payload.token);
     case 'adminListRecords':
@@ -96,6 +96,12 @@ function dispatchApiAction_(action, payload) {
       return adminListDashboardTracking(payload.token, payload.division);
     case 'adminSaveDashboardTracking':
       return adminSaveDashboardTracking(payload.token, payload.division, payload.record);
+    case 'adminListLibrary':
+      return adminListLibrary(payload.token);
+    case 'adminSaveLibrary':
+      return adminSaveLibrary(payload.token, payload.item);
+    case 'adminDeleteLibrary':
+      return adminDeleteLibrary(payload.token, payload.item);
     default:
       throw new Error('API action không được hỗ trợ.');
   }
@@ -104,4 +110,34 @@ function dispatchApiAction_(action, payload) {
 function jsonOutput_(value) {
   return ContentService.createTextOutput(JSON.stringify(value))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+function writeAuditLog_(action, division, section, rowNumber, detail, actor) {
+  try {
+    const spreadsheet = SpreadsheetApp.openById(FORCE_SHADOW_ADMIN_SPREADSHEET_ID);
+    let sheet = spreadsheet.getSheetByName('AUDIT_LOG');
+    if (!sheet) sheet = spreadsheet.insertSheet('AUDIT_LOG');
+    if (sheet.getLastRow() === 0) {
+      sheet.getRange(1, 1, 1, 8).setValues([[
+        'Timestamp', 'Actor', 'Action', 'Division', 'Section', 'Row', 'Detail', 'Status'
+      ]]);
+    }
+    const timestamp = Utilities.formatDate(
+      new Date(),
+      Session.getScriptTimeZone(),
+      'yyyy-MM-dd HH:mm:ss'
+    );
+    sheet.appendRow([
+      timestamp,
+      String(actor || ''),
+      String(action || ''),
+      String(division || ''),
+      String(section || ''),
+      Number(rowNumber) || '',
+      String(detail || '').slice(0, 1000),
+      'success'
+    ]);
+  } catch (error) {
+    console.error('Không thể ghi audit log:', error && error.message ? error.message : error);
+  }
 }

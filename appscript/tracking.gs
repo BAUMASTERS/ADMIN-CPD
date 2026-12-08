@@ -93,9 +93,27 @@ function adminSaveDashboardTracking(token, division, record) {
   if (parsedStart > parsedEnd) {
     throw new Error('Ngày bắt đầu không thể sau ngày kết thúc.');
   }
-  Object.keys(cleanedValues).forEach(key => {
-    context.sheet.getRange(rowNumber, columns[key] + 1).setValue(cleanedValues[key]);
-  });
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const latestRow = context.sheet.getRange(rowNumber, 1, 1, context.sheet.getLastColumn()).getDisplayValues()[0];
+    if (makeRowVersion_(latestRow) !== record.version) {
+      throw new Error('Dữ liệu tracking đã thay đổi trong khi đang lưu. Hãy tải lại rồi thử lại.');
+    }
+    Object.keys(cleanedValues).forEach(key => {
+      context.sheet.getRange(rowNumber, columns[key] + 1).setValue(cleanedValues[key]);
+    });
+  } finally {
+    lock.releaseLock();
+  }
+  writeAuditLog_(
+    'tracking-update',
+    normalizedDivision,
+    'TRACKING',
+    rowNumber,
+    String(values.content || '').slice(0, 500),
+    user.username
+  );
   return { success: true };
 }
 

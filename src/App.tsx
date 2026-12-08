@@ -9,15 +9,20 @@ import {
 import { deleteRecord, listRecords, saveRecord } from "./services/records";
 import {
   checkBackendConnection,
+  cacheReadValue,
   clearAdminSession,
   deleteAdminAccount,
+  deleteAdminLibraryItem,
   getAdminSession,
   isBackendEnabled,
   listAdminAccounts,
+  listAdminLibrary,
   listDashboardTracking,
   loginAdmin,
   logoutAdmin,
+  peekReadCache,
   saveAdminAccountRecord,
+  saveAdminLibraryItem,
   saveDashboardTracking,
   setAdminAccountActive,
   updateOwnAdminProfile,
@@ -42,7 +47,16 @@ type ScheduleSessionGroup = {
   endTime: string;
   records: RecordItem[];
 };
-type LibraryItem = { id: string; name: string; division: Division; description: string; updated: string };
+type LibraryItem = {
+  id: string;
+  rowNumber?: number;
+  version?: string;
+  name: string;
+  division: Division;
+  description: string;
+  updated: string;
+  url?: string;
+};
 type AdminAccount = { username: string; role: AdminRole; active: boolean; name?: string; avatar?: string; provisioned?: boolean };
 type GanttItem = { record: RecordItem; startDay: number; durationDays: number };
 type DashboardEditDraft = { status: string; content: string; startDate: string; endDate: string };
@@ -348,7 +362,7 @@ export default function App() {
   const [libraryFilter, setLibraryFilter] = useState<"all" | Division>("all");
   const [libraryModal, setLibraryModal] = useState(false);
   const [editingLibraryId, setEditingLibraryId] = useState<string | undefined>();
-  const [libraryDraft, setLibraryDraft] = useState({ name: "", description: "" });
+  const [libraryDraft, setLibraryDraft] = useState({ name: "", description: "", url: "" });
   const [demoRole, setDemoRole] = useState<AdminRole>("admincpd");
   const [accounts, setAccounts] = useState(initialAccounts);
   const [accountModal, setAccountModal] = useState(false);
@@ -408,9 +422,17 @@ export default function App() {
 
   useEffect(() => {
     if (!isDataModule) return;
-    setRecords([]);
     setQuery("");
     if (isBackendEnabled && !adminSession) return;
+    if (isBackendEnabled && adminSession) {
+      const cached = peekReadCache<RecordItem[]>(`records:${adminSession.username}:${division}:${module}:${hostGroup}`);
+      setRecords(cached?.map(record => ({
+        ...record,
+        id: `${record.sourceId || "record"}:${record.rowNumber}`
+      })) || []);
+    } else {
+      setRecords([]);
+    }
     let active = true;
     listRecords(module, division, hostGroup)
       .then(result => { if (active) setRecords(result); })
@@ -438,6 +460,11 @@ export default function App() {
       setTrackingError("Đăng nhập để xem dữ liệu tracking.");
       return;
     }
+    const cached = peekReadCache<RecordItem[]>(`tracking:${adminSession.username}:${division}`);
+    if (cached) setTrackingRecords(cached.map(record => ({
+      ...record,
+      id: String(record.rowNumber)
+    })));
     let active = true;
     setTrackingLoading(true);
     setTrackingError("");
@@ -463,6 +490,29 @@ export default function App() {
       .then(result => { if (active) setAccounts(result); })
       .catch(error => {
         if (active) setToast(error instanceof Error ? error.message : "Không thể tải danh sách tài khoản.");
+      });
+    return () => { active = false; };
+  }, [screen, adminSession]);
+
+  useEffect(() => {
+    if (screen !== "library" || !isBackendEnabled || !adminSession) return;
+    let active = true;
+    listAdminLibrary()
+      .then(result => {
+        if (!active) return;
+        setLibrary(result.map(item => ({
+          id: item.id,
+          rowNumber: item.rowNumber,
+          version: item.version,
+          name: item.name,
+          division: item.division,
+          description: item.description,
+          updated: item.updated,
+          url: item.url
+        })));
+      })
+      .catch(error => {
+        if (active) setToast(error instanceof Error ? error.message : "Không thể tải thư viện.");
       });
     return () => { active = false; };
   }, [screen, adminSession]);
@@ -625,11 +675,26 @@ export default function App() {
     setLoginPending(true);
     setLoginError("");
     try {
-      const session = await loginAdmin(loginUsername, loginPassword);
+      const session = await loginAdmin(loginUsername, loginPassword, division);
       setAdminSession(session);
       setDemoRole(session.role);
       if (session.role === "admincpd") setDivision("CPD");
       if (session.role === "adminpng") setDivision("P&G");
+      if (session.bootstrap) {
+        const bootstrapDivision = session.bootstrap.division;
+        setTrackingRecords(session.bootstrap.tracking.map(record => ({
+          ...record,
+          id: String(record.rowNumber)
+        })));
+        setRecords(session.bootstrap.schedules.map(record => ({
+          ...record,
+          id: `${record.sourceId || "record"}:${record.rowNumber}`
+        })));
+        cacheReadValue(`tracking:${session.username}:${bootstrapDivision}`, session.bootstrap.tracking);
+        cacheReadValue(`records:${session.username}:${bootstrapDivision}:schedules:ECO ID`, session.bootstrap.schedules);
+        if (session.bootstrap.error) setToast(session.bootstrap.error);
+      }
+      setActiveScreen("dashboard");
       setLoginPassword("");
     } catch (error) {
       setLoginError(error instanceof Error ? error.message : "Không thể đăng nhập.");
@@ -757,27 +822,71 @@ export default function App() {
     });
   }
 
-  function saveLibraryItem(event: FormEvent) {
+  async function saveLibraryItem(event: FormEvent) {
     event.preventDefault();
     const name = libraryDraft.name.trim();
     if (!name) return;
-    if (editingLibraryId) {
-      setLibrary(current => current.map(item => item.id === editingLibraryId
-        ? { ...item, name, description: libraryDraft.description.trim(), updated: "Vừa cập nhật" }
-        : item));
-    } else {
-      setLibrary(current => [{ id: `lib-${Date.now()}`, name, division, description: libraryDraft.description.trim(), updated: "Vừa cập nhật" }, ...current]);
+    try {
+      if (isBackendEnabled) {
+        const existing = library.find(item => item.id === editingLibraryId);
+        await saveAdminLibraryItem({
+          id: existing?.id,
+          rowNumber: existing?.rowNumber,
+          version: existing?.version,
+          name,
+          division,
+          description: libraryDraft.description.trim(),
+          url: libraryDraft.url.trim()
+        });
+        setLibrary(await listAdminLibrary(true));
+      } else if (editingLibraryId) {
+        setLibrary(current => current.map(item => item.id === editingLibraryId
+          ? { ...item, name, description: libraryDraft.description.trim(), updated: "Vừa cập nhật", url: libraryDraft.url.trim() }
+          : item));
+      } else {
+        setLibrary(current => [{
+          id: `lib-${Date.now()}`,
+          name,
+          division,
+          description: libraryDraft.description.trim(),
+          updated: "Vừa cập nhật",
+          url: libraryDraft.url.trim()
+        }, ...current]);
+      }
+      setLibraryDraft({ name: "", description: "", url: "" });
+      setEditingLibraryId(undefined);
+      setLibraryModal(false);
+      setToast(isBackendEnabled
+        ? (editingLibraryId ? "Đã cập nhật sheet trong thư viện." : "Đã thêm sheet vào thư viện.")
+        : (editingLibraryId ? "Đã cập nhật sheet trong thư viện demo." : "Đã thêm sheet vào thư viện demo."));
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Không thể lưu sheet trong thư viện.");
     }
-    setLibraryDraft({ name: "", description: "" });
-    setEditingLibraryId(undefined);
-    setLibraryModal(false);
-    setToast(editingLibraryId ? "Đã cập nhật sheet trong thư viện demo." : "Đã thêm sheet vào thư viện demo.");
   }
 
   function openLibraryEdit(item: LibraryItem) {
     setEditingLibraryId(item.id);
-    setLibraryDraft({ name: item.name, description: item.description });
+    setLibraryDraft({ name: item.name, description: item.description, url: item.url || "" });
     setLibraryModal(true);
+  }
+
+  async function removeLibraryItem(item: LibraryItem) {
+    if (!window.confirm(`Xóa sheet "${item.name}" khỏi thư viện?`)) return;
+    try {
+      if (isBackendEnabled) {
+        await deleteAdminLibraryItem({
+          id: item.id,
+          rowNumber: item.rowNumber || 0,
+          version: item.version || ""
+        });
+        setLibrary(await listAdminLibrary(true));
+      } else {
+        setLibrary(current => current.filter(row => row.id !== item.id));
+      }
+      setToast("Đã xóa sheet khỏi thư viện.");
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Không thể xóa sheet khỏi thư viện.");
+    }
   }
 
   async function saveAdminAccount(event: FormEvent) {
@@ -1017,7 +1126,7 @@ export default function App() {
             <div className="heading-actions">
               {isDataModule && <button className="outline-button" onClick={refresh}><Activity size={16}/> Làm mới</button>}
               {isDataModule && canCreate && <button className="create-button desktop-create" onClick={openCreate}><Plus size={17}/> Tạo mã host</button>}
-              {screen === "library" && canManageLibrary && <button className="create-button desktop-create" onClick={() => { setEditingLibraryId(undefined); setLibraryDraft({ name: "", description: "" }); setLibraryModal(true); }}><Plus size={17}/> Thêm sheet</button>}
+              {screen === "library" && canManageLibrary && <button className="create-button desktop-create" onClick={() => { setEditingLibraryId(undefined); setLibraryDraft({ name: "", description: "", url: "" }); setLibraryModal(true); }}><Plus size={17}/> Thêm sheet</button>}
             </div>
           </section>}
 
@@ -1244,11 +1353,13 @@ export default function App() {
 
           {screen === "library" && <section className="data-panel library-panel">
             <div className="library-toolbar"><div className="library-filter-tabs"><button className={libraryFilter === "all" ? "selected" : ""} onClick={() => setLibraryFilter("all")}>Tất cả</button><button className={libraryFilter === "CPD" ? "selected" : ""} onClick={() => setLibraryFilter("CPD")}>CPD</button><button className={libraryFilter === "P&G" ? "selected" : ""} onClick={() => setLibraryFilter("P&G")}>P&amp;G</button></div>
-              {canManageLibrary ? <button className="create-button library-mobile-create" onClick={() => { setEditingLibraryId(undefined); setLibraryDraft({ name: "", description: "" }); setLibraryModal(true); }}><Plus size={16}/> Thêm sheet</button> : <span className="permission-note"><LockKeyhole size={14}/> Chỉ superadmin được quản lý danh mục</span>}
+              {canManageLibrary ? <button className="create-button library-mobile-create" onClick={() => { setEditingLibraryId(undefined); setLibraryDraft({ name: "", description: "", url: "" }); setLibraryModal(true); }}><Plus size={16}/> Thêm sheet</button> : <span className="permission-note"><LockKeyhole size={14}/> Chỉ superadmin được quản lý danh mục</span>}
             </div>
             <div className="library-grid">{visibleLibrary.map(item => <article className="library-card" key={item.id}>
-              <div className="library-icon"><FileText size={22}/></div><div className="library-card-heading"><span className="division-tag">{item.division}</span>{canManageLibrary && <span className="library-card-actions"><button className="icon-button" aria-label="Sửa sheet" onClick={() => openLibraryEdit(item)}><Pencil size={15}/></button><button className="icon-button" aria-label="Xóa sheet" onClick={() => setLibrary(current => current.filter(row => row.id !== item.id))}><Trash2 size={15}/></button></span>}</div>
-              <h3>{item.name}</h3><p>{item.description}</p><div className="library-card-footer"><span>Cập nhật {item.updated}</span><button className="text-button" onClick={() => setToast("Liên kết sheet sẽ hoạt động khi kết nối backend.")}>Mở sheet <ExternalLink size={14}/></button></div>
+              <div className="library-icon"><FileText size={22}/></div><div className="library-card-heading"><span className="division-tag">{item.division}</span>{canManageLibrary && <span className="library-card-actions"><button className="icon-button" aria-label="Sửa sheet" onClick={() => openLibraryEdit(item)}><Pencil size={15}/></button><button className="icon-button" aria-label="Xóa sheet" onClick={() => void removeLibraryItem(item)}><Trash2 size={15}/></button></span>}</div>
+              <h3>{item.name}</h3><p>{item.description}</p><div className="library-card-footer"><span>Cập nhật {item.updated}</span>{item.url
+                ? <a className="text-button" href={item.url} target="_blank" rel="noreferrer">Mở sheet <ExternalLink size={14}/></a>
+                : <button className="text-button" disabled>Chưa có liên kết</button>}</div>
             </article>)}</div>
             <div className="asset-notice"><LockKeyhole size={15}/> Danh sách chỉ xem với Admin. Nút quản lý mô phỏng quyền Superadmin; chưa áp dụng phân quyền thật.</div>
           </section>}
@@ -1332,6 +1443,7 @@ export default function App() {
         <div className="form-content"><div className="form-grid">
           <label className="form-field"><span>Tên sheet *</span><input required value={libraryDraft.name} onChange={event => setLibraryDraft(current => ({ ...current, name: event.target.value }))}/></label>
           <label className="form-field"><span>Division</span><input disabled value={division}/></label>
+          <label className="form-field field-full"><span>Liên kết sheet</span><input type="url" value={libraryDraft.url} placeholder="https://docs.google.com/spreadsheets/d/..." onChange={event => setLibraryDraft(current => ({ ...current, url: event.target.value }))}/></label>
           <label className="form-field field-full"><span>Mô tả</span><textarea value={libraryDraft.description} onChange={event => setLibraryDraft(current => ({ ...current, description: event.target.value }))}/></label>
         </div></div>
         <div className="form-footer"><button type="button" className="outline-button" onClick={() => setLibraryModal(false)}>Hủy</button><button className="create-button"><Check size={16}/> Lưu vào thư viện</button></div>

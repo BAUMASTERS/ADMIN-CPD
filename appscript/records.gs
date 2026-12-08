@@ -76,7 +76,7 @@ function listScheduleRecordsFromSheet_(source) {
 }
 
 function adminSaveRecord(token, section, hostGroup, record, division) {
-  requireAdminDivisionAccess_(token, division);
+  const requester = requireAdminDivisionAccess_(token, division);
   if (!record || typeof record !== 'object' || !record.values || typeof record.values !== 'object') {
     throw new Error('Dữ liệu gửi lên không hợp lệ.');
   }
@@ -97,14 +97,125 @@ function adminSaveRecord(token, section, hostGroup, record, division) {
     } else {
       throw new Error('Loại dữ liệu không được hỗ trợ.');
     }
+    writeAuditLog_('record-save', division, section, record.rowNumber || '', section + ' record updated', requester.username);
     return { success: true };
   } finally {
     lock.releaseLock();
   }
 }
 
+function adminListLibrary(token) {
+  const requester = requireAdminAccess_(token);
+  const sheet = getOrCreateLibrarySheet_();
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+  const rows = sheet.getRange(2, 1, lastRow - 1, 7).getDisplayValues();
+  return rows.map(function(row, index) {
+    const division = normalizeLibraryDivision_(row[1]);
+    if (!division) return null;
+    if (requester.role !== 'superadmin' &&
+      ((requester.role === 'admincpd' && division !== 'CPD') ||
+       (requester.role === 'adminpng' && division !== 'P&G'))) return null;
+    return {
+      id: String(row[0] || ''),
+      rowNumber: index + 2,
+      version: makeRowVersion_(row),
+      name: String(row[2] || ''),
+      division: division,
+      description: String(row[3] || ''),
+      updated: String(row[4] || ''),
+      url: String(row[5] || '')
+    };
+  }).filter(Boolean);
+}
+
+function adminSaveLibrary(token, item) {
+  const requester = requireAdminAccess_(token, 'superadmin');
+  if (!item || typeof item !== 'object') throw new Error('Thông tin thư viện không hợp lệ.');
+  const name = cleanText_(item.name, 'Tên sheet').trim();
+  if (!name) throw new Error('Tên sheet không được để trống.');
+  if (name.length > 200) throw new Error('Tên sheet không được vượt quá 200 ký tự.');
+  const division = normalizeLibraryDivision_(item.division);
+  if (!division) throw new Error('Division thư viện không hợp lệ.');
+  const description = cleanText_(item.description, 'Mô tả').slice(0, 500);
+  const url = cleanText_(item.url, 'Liên kết').slice(0, 2000);
+  if (url && url.charAt(0) !== 'h') throw new Error('Liên kết thư viện phải là URL hợp lệ.');
+
+  const sheet = getOrCreateLibrarySheet_();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    let rowNumber = Number(item.rowNumber);
+    const now = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy');
+    if (item.rowNumber === undefined || item.rowNumber === null || item.rowNumber === '') {
+      rowNumber = appendRowNumber_(sheet, 2);
+      const id = 'LIB-' + Utilities.getUuid();
+      sheet.getRange(rowNumber, 1, 1, 7).setValues([[
+        id, division, name, description, now, url, 'active'
+      ]]);
+      writeAuditLog_('library-create', division, 'LIBRARY', rowNumber, name, requester.username);
+    } else {
+      if (!Number.isInteger(rowNumber) || rowNumber < 2 || rowNumber > sheet.getLastRow()) {
+        throw new Error('Sheet thư viện không còn tồn tại.');
+      }
+      const currentRow = sheet.getRange(rowNumber, 1, 1, 7).getDisplayValues()[0];
+      if (!item.version || makeRowVersion_(currentRow) !== item.version) {
+        throw new Error('Mục thư viện đã thay đổi. Hãy tải lại rồi thử lại.');
+      }
+      sheet.getRange(rowNumber, 2, 1, 6).setValues([[
+        division, name, description, now, url, 'active'
+      ]]);
+      writeAuditLog_('library-update', division, 'LIBRARY', rowNumber, name, requester.username);
+    }
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function adminDeleteLibrary(token, item) {
+  const requester = requireAdminAccess_(token, 'superadmin');
+  if (!item || typeof item !== 'object') throw new Error('Mục thư viện không hợp lệ.');
+  const rowNumber = Number(item.rowNumber);
+  if (!Number.isInteger(rowNumber) || rowNumber < 2) throw new Error('Dòng thư viện không hợp lệ.');
+  const sheet = getOrCreateLibrarySheet_();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    if (rowNumber > sheet.getLastRow()) throw new Error('Mục thư viện không còn tồn tại.');
+    const currentRow = sheet.getRange(rowNumber, 1, 1, 7).getDisplayValues()[0];
+    if (!item.version || makeRowVersion_(currentRow) !== item.version) {
+      throw new Error('Mục thư viện đã thay đổi. Hãy tải lại rồi thử lại.');
+    }
+    const name = String(currentRow[2] || '');
+    const division = normalizeLibraryDivision_(currentRow[1]) || 'CPD';
+    sheet.deleteRow(rowNumber);
+    writeAuditLog_('library-delete', division, 'LIBRARY', rowNumber, name, requester.username);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getOrCreateLibrarySheet_() {
+  const spreadsheet = SpreadsheetApp.openById(FORCE_SHADOW_ADMIN_SPREADSHEET_ID);
+  let sheet = spreadsheet.getSheetByName('LIBRARY');
+  if (!sheet) {
+    sheet = spreadsheet.insertSheet('LIBRARY');
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, 7).setValues([[
+      'ID', 'Division', 'Name', 'Description', 'Updated', 'URL', 'Status'
+    ]]);
+  }
+  return sheet;
+}
+
+function normalizeLibraryDivision_(value) {
+  const division = String(value || '').trim().toUpperCase();
+  return division === 'CPD' || division === 'P&G' ? division : '';
+}
+
 function adminDeleteRecord(token, section, hostGroup, rowNumber, version, division) {
-  requireAdminDivisionAccess_(token, division);
+  const requester = requireAdminDivisionAccess_(token, division);
   if (section === 'schedules') {
     throw new Error('Không được xóa lịch đã import từ brand.');
   }
@@ -129,6 +240,7 @@ function adminDeleteRecord(token, section, hostGroup, rowNumber, version, divisi
     const startColumn = hostConfig ? hostConfig.nameColumn : 1;
     verifyCurrentRow_(sheet, row, startColumn, width, version);
     sheet.getRange(row, startColumn, 1, width).clearContent();
+    writeAuditLog_('record-delete', division, section, row, section + ' record deleted', requester.username);
     return { success: true };
   } finally {
     lock.releaseLock();

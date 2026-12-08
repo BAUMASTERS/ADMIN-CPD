@@ -27,6 +27,28 @@ export type AdminAccountDraft = {
   active: boolean;
 };
 
+export type AdminLibraryItem = {
+  id: string;
+  rowNumber: number;
+  version: string;
+  name: string;
+  division: "CPD" | "P&G";
+  description: string;
+  updated: string;
+  url: string;
+};
+
+export type AdminBootstrapData = {
+  division: "CPD" | "P&G";
+  schedules: RecordItem[];
+  tracking: RecordItem[];
+  error?: string;
+};
+
+export type LoginResult = AdminSession & {
+  bootstrap?: AdminBootstrapData;
+};
+
 type ApiEnvelope<T> = {
   success: boolean;
   data?: T;
@@ -35,7 +57,8 @@ type ApiEnvelope<T> = {
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim() || "";
 const SESSION_KEY = "force-shadow-session";
-const READ_CACHE_TTL_MS = 60_000;
+const READ_CACHE_PREFIX = "force-shadow-read-cache:";
+const READ_CACHE_TTL_MS = 300_000;
 const readCache = new Map<string, { expiresAt: number; value: unknown }>();
 const inFlightReads = new Map<string, Promise<unknown>>();
 
@@ -65,16 +88,17 @@ export async function checkBackendConnection() {
   return request<ApiEnvelope<{ service: string; status: string }>>("", { method: "GET" });
 }
 
-export async function loginAdmin(username: string, password: string): Promise<AdminSession> {
+export async function loginAdmin(username: string, password: string, division: "CPD" | "P&G" = "CPD"): Promise<LoginResult> {
   const envelope = await request<ApiEnvelope<{
     success: boolean;
     message?: string;
     token?: string;
     username?: string;
     role?: AdminRole;
+    bootstrap?: AdminBootstrapData;
   }>>("", {
     method: "POST",
-    body: JSON.stringify({ action: "adminLogin", payload: { username, password } })
+    body: JSON.stringify({ action: "adminLogin", payload: { username, password, division } })
   });
   if (!envelope.success) throw new Error(envelope.error || "Đăng nhập Apps Script thất bại.");
   const result = envelope.data;
@@ -85,7 +109,12 @@ export async function loginAdmin(username: string, password: string): Promise<Ad
   }
   const session = { token: result.token, username: result.username, role: result.role };
   sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
-  return session;
+  if (result.bootstrap) {
+    const bootstrap = result.bootstrap;
+    cacheReadValue(`records:${session.username}:${bootstrap.division}:schedules:ECO ID`, bootstrap.schedules);
+    cacheReadValue(`tracking:${session.username}:${bootstrap.division}`, bootstrap.tracking);
+  }
+  return { ...session, bootstrap: result.bootstrap };
 }
 
 export async function logoutAdmin() {
@@ -103,7 +132,7 @@ export async function listBackendRecords(
 ): Promise<RecordItem[]> {
   const session = requireSession();
   return readThroughCache(
-    `records:${session.token}:${division}:${module}:${hostGroup}`,
+    `records:${session.username}:${division}:${module}:${hostGroup}`,
     async () => {
       const result = await callBackend<Array<Omit<RecordItem, "id">>>("adminListRecords", {
         token: session.token,
@@ -123,7 +152,7 @@ export async function listBackendRecords(
 export async function listDashboardTracking(division: "CPD" | "P&G", forceRefresh = false): Promise<RecordItem[]> {
   const session = requireSession();
   return readThroughCache(
-    `tracking:${session.token}:${division}`,
+    `tracking:${session.username}:${division}`,
     async () => {
       const result = await callBackend<Array<Omit<RecordItem, "id">>>("adminListDashboardTracking", {
         token: session.token,
@@ -138,10 +167,37 @@ export async function listDashboardTracking(division: "CPD" | "P&G", forceRefres
 export async function listAdminAccounts(forceRefresh = false): Promise<BackendAdminAccount[]> {
   const session = requireSession();
   return readThroughCache(
-    `accounts:${session.token}`,
+    `accounts:${session.username}`,
     () => callBackend<BackendAdminAccount[]>("adminListUsers", { token: session.token }),
     forceRefresh
   );
+}
+
+export async function listAdminLibrary(forceRefresh = false): Promise<AdminLibraryItem[]> {
+  const session = requireSession();
+  return readThroughCache(
+    `library:${session.username}`,
+    () => callBackend<AdminLibraryItem[]>("adminListLibrary", { token: session.token }),
+    forceRefresh
+  );
+}
+
+export async function saveAdminLibraryItem(item: {
+  id?: string;
+  rowNumber?: number;
+  version?: string;
+  name: string;
+  division: "CPD" | "P&G";
+  description: string;
+  url: string;
+}): Promise<void> {
+  const session = requireSession();
+  await callBackend("adminSaveLibrary", { token: session.token, item });
+}
+
+export async function deleteAdminLibraryItem(item: { id: string; rowNumber: number; version: string }): Promise<void> {
+  const session = requireSession();
+  await callBackend("adminDeleteLibrary", { token: session.token, item });
 }
 
 export async function createAdminAccount(username: string, password: string): Promise<void> {
@@ -236,19 +292,47 @@ async function callBackend<T>(action: string, payload: Record<string, unknown>):
   });
   if (!envelope.success) throw new Error(envelope.error || "Apps Script request thất bại.");
   if (!("data" in envelope)) throw new Error("Apps Script trả phản hồi không đầy đủ.");
-  if (/^admin(?:CreateUser|SaveUser|DeleteUser|SetUserActive|UpdateOwnProfile|SaveDashboardTracking|SaveRecord|DeleteRecord)$/.test(action)) {
+  if (/^admin(?:CreateUser|SaveUser|DeleteUser|SetUserActive|UpdateOwnProfile|SaveDashboardTracking|SaveRecord|DeleteRecord|SaveLibrary|DeleteLibrary)$/.test(action)) {
     clearReadCache();
   }
   return envelope.data as T;
+}
+
+export function peekReadCache<T>(key: string): T | undefined {
+  const cached = readCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.value as T;
+  try {
+    const saved = sessionStorage.getItem(`${READ_CACHE_PREFIX}${key}`);
+    if (!saved) return undefined;
+    const parsed = JSON.parse(saved) as { expiresAt: number; value: unknown };
+    if (parsed.expiresAt <= Date.now()) {
+      sessionStorage.removeItem(`${READ_CACHE_PREFIX}${key}`);
+      return undefined;
+    }
+    readCache.set(key, parsed);
+    return parsed.value as T;
+  } catch {
+    return undefined;
+  }
+}
+
+export function cacheReadValue<T>(key: string, value: T) {
+  const entry = { value, expiresAt: Date.now() + READ_CACHE_TTL_MS };
+  readCache.set(key, entry);
+  try {
+    sessionStorage.setItem(`${READ_CACHE_PREFIX}${key}`, JSON.stringify(entry));
+  } catch {
+    // The in-memory cache still makes navigation between modules immediate.
+  }
 }
 
 function readThroughCache<T>(key: string, load: () => Promise<T>, forceRefresh: boolean): Promise<T> {
   const pending = inFlightReads.get(key);
   if (pending) return pending as Promise<T>;
 
-  const cached = readCache.get(key);
-  if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
-    return Promise.resolve(cached.value as T);
+  if (!forceRefresh) {
+    const cached = peekReadCache<T>(key);
+    if (cached !== undefined) return Promise.resolve(cached);
   }
 
   let request: Promise<T>;
@@ -256,6 +340,14 @@ function readThroughCache<T>(key: string, load: () => Promise<T>, forceRefresh: 
     .then(value => {
       if (inFlightReads.get(key) === request) {
         readCache.set(key, { value, expiresAt: Date.now() + READ_CACHE_TTL_MS });
+        try {
+          sessionStorage.setItem(`${READ_CACHE_PREFIX}${key}`, JSON.stringify({
+            value,
+            expiresAt: Date.now() + READ_CACHE_TTL_MS
+          }));
+        } catch {
+          // Keep the in-memory cache when sessionStorage is unavailable.
+        }
       }
       return value;
     })
@@ -269,6 +361,13 @@ function readThroughCache<T>(key: string, load: () => Promise<T>, forceRefresh: 
 function clearReadCache() {
   readCache.clear();
   inFlightReads.clear();
+  try {
+    Object.keys(sessionStorage)
+      .filter(key => key.startsWith(READ_CACHE_PREFIX))
+      .forEach(key => sessionStorage.removeItem(key));
+  } catch {
+    // Session storage is optional for cache behavior.
+  }
 }
 
 function requireSession() {

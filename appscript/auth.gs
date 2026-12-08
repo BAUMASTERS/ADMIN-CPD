@@ -1,4 +1,4 @@
-function adminLogin(username, password) {
+function adminLogin(username, password, requestedDivision) {
   const normalizedUsername = normalizeUsername_(username);
   if (!normalizedUsername || !password) {
     return { success: false, message: 'Tên tài khoản hoặc mật khẩu không đúng.' };
@@ -31,11 +31,13 @@ function adminLogin(username, password) {
     role: directoryUser.role,
     passwordVersion: directoryUser.passwordVersion
   }), ADMIN_SESSION_SECONDS);
+  const bootstrap = buildLoginBootstrap_(token, directoryUser.role, requestedDivision);
   return {
     success: true,
     token: token,
     username: directoryUser.username,
-    role: directoryUser.role
+    role: directoryUser.role,
+    bootstrap: bootstrap
   };
 }
 
@@ -143,6 +145,14 @@ function adminSaveUser(token, account) {
       existing.username === requester.username &&
       (existing.username !== username || Boolean(password) || existing.role !== role || !active));
     if (sessionInvalidated) CacheService.getScriptCache().remove(String(token));
+    writeAuditLog_(
+      existing ? 'account-update' : 'account-create',
+      '',
+      'LIST',
+      existing ? existing.rowNumber : sheet.getLastRow(),
+      username,
+      requester.username
+    );
     return { success: true, sessionInvalidated: sessionInvalidated };
   } finally {
     lock.releaseLock();
@@ -165,6 +175,7 @@ function adminDeleteUser(token, username) {
     sheet.deleteRow(user.rowNumber);
     const sessionInvalidated = user.username === requester.username;
     if (sessionInvalidated) CacheService.getScriptCache().remove(String(token));
+    writeAuditLog_('account-delete', '', 'LIST', user.rowNumber, normalizedUsername, requester.username);
     return { success: true, sessionInvalidated: sessionInvalidated };
   } finally {
     lock.releaseLock();
@@ -194,6 +205,14 @@ function adminUpdateOwnProfile(token, profile) {
       sheet.getRange(current.rowNumber, 3).setValue(password);
       CacheService.getScriptCache().remove(String(token));
     }
+    writeAuditLog_(
+      password ? 'profile-password-update' : 'profile-avatar-update',
+      '',
+      'LIST',
+      current.rowNumber,
+      user.username,
+      user.username
+    );
     return { success: true, passwordChanged: Boolean(password) };
   } finally {
     lock.releaseLock();
@@ -201,7 +220,7 @@ function adminUpdateOwnProfile(token, profile) {
 }
 
 function adminSetUserActive(token, username, active) {
-  requireAdminAccess_(token, 'superadmin');
+  const requester = requireAdminAccess_(token, 'superadmin');
   const normalizedUsername = normalizeUsername_(username);
   if (!normalizedUsername) throw new Error('Tên tài khoản không hợp lệ.');
   if (typeof active !== 'boolean') throw new Error('Trạng thái tài khoản không hợp lệ.');
@@ -216,6 +235,14 @@ function adminSetUserActive(token, username, active) {
     const sheet = getAccountDirectorySheet_();
     ensureAccountActiveColumn_(sheet);
     sheet.getRange(directoryUser.rowNumber, 7).setValue(Boolean(active));
+    writeAuditLog_(
+      active ? 'account-activate' : 'account-deactivate',
+      '',
+      'LIST',
+      directoryUser.rowNumber,
+      normalizedUsername,
+      requester.username
+    );
     return { success: true };
   } finally {
     lock.releaseLock();
@@ -381,4 +408,31 @@ function requireAdminDivisionAccess_(token, division) {
     throw new Error('Tài khoản này chỉ có quyền truy cập division P&G.');
   }
   return user;
+}
+
+function buildLoginBootstrap_(token, role, requestedDivision) {
+  let division = String(requestedDivision || '').trim().toUpperCase();
+  if (role === 'admincpd') division = 'CPD';
+  if (role === 'adminpng') division = 'P&G';
+  if (division !== 'CPD' && division !== 'P&G') division = 'CPD';
+
+  const bootstrap = {
+    division: division,
+    schedules: [],
+    tracking: [],
+    error: ''
+  };
+  try {
+    bootstrap.schedules = adminListRecords(token, 'schedules', 'ECO ID', division);
+  } catch (error) {
+    bootstrap.error = 'Không thể tải lịch sau đăng nhập. Hãy bấm Làm mới.';
+  }
+  try {
+    bootstrap.tracking = adminListDashboardTracking(token, division);
+  } catch (error) {
+    bootstrap.error = bootstrap.error
+      ? bootstrap.error + ' Không thể tải tracking.'
+      : 'Không thể tải tracking sau đăng nhập. Hãy bấm Làm mới.';
+  }
+  return bootstrap;
 }
