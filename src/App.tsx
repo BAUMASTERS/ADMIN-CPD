@@ -61,6 +61,11 @@ type ScheduleSessionGroup = {
   endTime: string;
   records: RecordItem[];
 };
+type ScheduleDraft = {
+  division: Division;
+  record: RecordItem;
+  values: Record<string, string>;
+};
 type LibraryItem = {
   id: string;
   rowNumber?: number;
@@ -121,16 +126,29 @@ function isCpdMonthlyScheduleSource(sourceId?: string) {
   return /^T(?:0?[1-9]|1[0-2])\.\d{4}$/.test(sourceId || "");
 }
 
-function getHostChoices(records: RecordItem[], currentValue: string) {
+function getHostChoices(records: RecordItem[], currentValue: string, useCodes = false) {
   const choices = new Map<string, { name: string; code: string }>();
   records.forEach(record => {
     const name = (record.values.name || "").trim();
-    if (name) choices.set(name, { name, code: (record.values.hostCode || "").trim() });
+    const code = (record.values.hostCode || "").trim();
+    const value = useCodes ? code : name;
+    if (value) choices.set(value, { name, code });
   });
-  currentValue.split("|").map(value => value.trim()).filter(Boolean).forEach(name => {
-    if (!choices.has(name)) choices.set(name, { name, code: "" });
+  currentValue.split("|").map(value => value.trim()).filter(Boolean).forEach(value => {
+    if (!choices.has(value)) choices.set(value, { name: value, code: "" });
   });
-  return Array.from(choices.values());
+  return Array.from(choices.entries()).map(([value, choice]) => ({ value, ...choice }));
+}
+
+function canSelectScheduleHost(pic: string, duoOp: string) {
+  if (pic.trim().toUpperCase() === "ECO") return true;
+  if (pic.trim().toUpperCase() !== "BAS") return false;
+  const tokens = duoOp.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
+  return ["DUO", "F3", "F4"].some(token => tokens.includes(token));
+}
+
+function scheduleDraftKey(division: Division, record: RecordItem) {
+  return `${division}:${record.sourceId || "schedule"}:${record.rowNumber}`;
 }
 
 function isScheduleKept(record: RecordItem) {
@@ -408,6 +426,8 @@ export default function App() {
   const [editing, setEditing] = useState<RecordItem | undefined>();
   const [formValues, setFormValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [uploadingScheduleDrafts, setUploadingScheduleDrafts] = useState(false);
+  const [scheduleDrafts, setScheduleDrafts] = useState<Record<string, ScheduleDraft>>({});
   const [toast, setToast] = useState("");
   const [hostGroup, setHostGroup] = useState("ECO ID");
   const [scheduleHostRecords, setScheduleHostRecords] = useState<{ eco: RecordItem[]; cpd: RecordItem[] }>({
@@ -602,22 +622,33 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const recordBrands = useMemo(() => division === "CPD" ? CPD_BRANDS : Array.from(new Set(records
+  const currentDivisionDrafts = Object.entries(scheduleDrafts)
+    .filter(([, draft]) => draft.division === division);
+  const pendingScheduleDraftCount = currentDivisionDrafts.length;
+  const displayedRecords = useMemo(() => records.map(record => {
+    const draft = module === "schedules" ? scheduleDrafts[scheduleDraftKey(division, record)] : undefined;
+    return draft ? { ...record, values: { ...record.values, ...draft.values } } : record;
+  }), [records, scheduleDrafts, division, module]);
+  const recordBrands = useMemo(() => division === "CPD" ? CPD_BRANDS : Array.from(new Set(displayedRecords
     .map(record => record.values.brand?.trim())
     .filter((brand): brand is string => Boolean(brand))))
-    .sort((left, right) => left.localeCompare(right, "vi")), [records, division]);
+    .sort((left, right) => left.localeCompare(right, "vi")), [displayedRecords, division]);
   const roomOptions = useMemo(() => Array.from(new Set([
     ...DEFAULT_LIVE_ROOMS,
-    ...records.map(record => record.values.room?.trim() || ""),
+    ...displayedRecords.map(record => record.values.room?.trim() || ""),
     formValues.room?.trim() || ""
-  ].filter(Boolean))).sort((left, right) => left.localeCompare(right, "vi")), [records, formValues.room]);
+  ].filter(Boolean))).sort((left, right) => left.localeCompare(right, "vi")), [displayedRecords, formValues.room]);
   const isCpdMonthlyScheduleEdit = division === "CPD" && module === "schedules" && isCpdMonthlyScheduleSource(editing?.sourceId);
   const schedulePicIsEco = (formValues.pic || editing?.values.pic || "").trim().toUpperCase() === "ECO";
+  const scheduleCanSelectHost = canSelectScheduleHost(
+    formValues.pic || editing?.values.pic || "",
+    editing?.values.sourceDuoOp || ""
+  );
   const scheduleHostField = schedulePicIsEco ? "hostEco" : "host";
-  const scheduleHostDirectory = schedulePicIsEco ? scheduleHostRecords.eco : scheduleHostRecords.cpd;
+  const scheduleHostDirectory = scheduleHostRecords.eco;
   const scheduleHostChoices = useMemo(
-    () => getHostChoices(scheduleHostDirectory, formValues[scheduleHostField] || ""),
-    [scheduleHostDirectory, formValues[scheduleHostField], scheduleHostField]
+    () => getHostChoices(scheduleHostDirectory, formValues[scheduleHostField] || "", !schedulePicIsEco),
+    [scheduleHostDirectory, formValues[scheduleHostField], scheduleHostField, schedulePicIsEco]
   );
 
   useEffect(() => {
@@ -627,7 +658,7 @@ export default function App() {
     }
   }, [filterBrand, recordBrands]);
 
-  const filtered = useMemo(() => records.filter(record => {
+  const filtered = useMemo(() => displayedRecords.filter(record => {
     const matchesQuery = !query ||
       JSON.stringify(record.values).toLocaleLowerCase("vi").includes(query.toLocaleLowerCase("vi"));
     if (!matchesQuery || !["backgrounds", "titles"].includes(module)) return matchesQuery;
@@ -636,9 +667,9 @@ export default function App() {
     const matchesBrand = filterBrand === "all" ||
       brandFilterKey(record.values.brand || "") === brandFilterKey(filterBrand);
     return matchesPlatform && matchesBrand;
-  }), [records, query, module, filterPlatform, filterBrand]);
+  }), [displayedRecords, query, module, filterPlatform, filterBrand]);
 
-  const scheduleRecords = records;
+  const scheduleRecords = displayedRecords;
   const allDailySessionGroups = useMemo(() => groupScheduleKeepSessions(
     scheduleRecords,
     selectedDate.getFullYear()
@@ -753,6 +784,7 @@ export default function App() {
       setAdminSession(null);
       setRecords([]);
       setDashboardSchedules([]);
+      setScheduleDrafts({});
     }
   }
 
@@ -765,11 +797,8 @@ export default function App() {
   async function openEdit(record: RecordItem) {
     if (division === "CPD" && module === "schedules" && isCpdMonthlyScheduleSource(record.sourceId)) {
       try {
-        const [eco, cpd] = await Promise.all([
-          listRecords("hosts", division, "ECO ID"),
-          listRecords("hosts", division, "CPD ID")
-        ]);
-        setScheduleHostRecords({ eco, cpd });
+        const eco = await listRecords("hosts", division, "ECO ID");
+        setScheduleHostRecords({ eco, cpd: [] });
       } catch (error) {
         setToast(`Không thể tải danh sách host: ${error instanceof Error ? error.message : "Lỗi không xác định"}`);
         return;
@@ -818,6 +847,11 @@ export default function App() {
       const hostValue = (formValues[scheduleHostField] || "").trim();
       const hostParts = hostValue ? hostValue.split("|").map(value => value.trim()) : [];
       const isDuoHost = (formValues.douHost || "").trim().toUpperCase() === "X";
+      const currentHostValue = (editing?.values[scheduleHostField] || "").trim();
+      if (!schedulePicIsEco && hostValue !== currentHostValue && !scheduleCanSelectHost) {
+        setToast("PIC BAS chỉ được chọn HOST khi DUO/OP có DUO, F3 hoặc F4.");
+        return;
+      }
       if (isDuoHost && hostParts.length !== 2) {
         setToast("Đã bật DUO HOST; hãy chọn đủ hai host.");
         return;
@@ -847,6 +881,17 @@ export default function App() {
     }
     setSaving(true);
     try {
+      if (module === "schedules" && editing) {
+        const key = scheduleDraftKey(division, editing);
+        const originalRecord = scheduleDrafts[key]?.record || editing;
+        setScheduleDrafts(current => ({
+          ...current,
+          [key]: { division, record: originalRecord, values: { ...formValues } }
+        }));
+        setFormOpen(false);
+        setToast("Đã lưu nháp trên giao diện. Bấm Upload data để cập nhật sheet.");
+        return;
+      }
       await saveRecord(module, formValues, editing, division, hostGroup);
       setRecords(await listRecords(module, division, hostGroup));
       setFormOpen(false);
@@ -855,6 +900,52 @@ export default function App() {
       setToast(error instanceof Error ? error.message : "Không thể lưu bản ghi.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function uploadScheduleDrafts() {
+    if (uploadingScheduleDrafts) return;
+    if (!currentDivisionDrafts.length) {
+      setToast("Chưa có lịch nào được lưu nháp để upload.");
+      return;
+    }
+
+    setUploadingScheduleDrafts(true);
+    const uploadedKeys: string[] = [];
+    const failures: string[] = [];
+    let refreshError = "";
+    try {
+      for (const [key, draft] of currentDivisionDrafts) {
+        try {
+          await saveRecord("schedules", draft.values, draft.record, draft.division, "ECO ID");
+          uploadedKeys.push(key);
+        } catch (error) {
+          failures.push(error instanceof Error ? error.message : "Lỗi không xác định.");
+        }
+      }
+      if (uploadedKeys.length) {
+        setScheduleDrafts(current => {
+          const remaining = { ...current };
+          uploadedKeys.forEach(key => { delete remaining[key]; });
+          return remaining;
+        });
+        try {
+          setRecords(await listRecords("schedules", division, "ECO ID", true));
+        } catch (error) {
+          refreshError = error instanceof Error ? error.message : "Lỗi không xác định.";
+        }
+      }
+      if (failures.length || refreshError) {
+        const uploadError = failures.length
+          ? ` ${failures.length} bản ghi chưa hoàn tất: ${failures[0]}`
+          : "";
+        const reloadError = refreshError ? ` Không tải lại được lịch: ${refreshError}` : "";
+        setToast(`Đã upload ${uploadedKeys.length}/${currentDivisionDrafts.length}.${uploadError}${reloadError}`);
+      } else {
+        setToast(`Đã upload ${uploadedKeys.length} bản ghi lên dữ liệu.`);
+      }
+    } finally {
+      setUploadingScheduleDrafts(false);
     }
   }
 
@@ -1157,7 +1248,8 @@ export default function App() {
               <h1>{screenTitle}</h1>
             </div>
             <div className="heading-actions">
-              {isDataModule && <button className="outline-button" onClick={refresh}><Activity size={16}/> Làm mới</button>}
+              {isDataModule && module === "schedules" && <button className="create-button" onClick={() => void uploadScheduleDrafts()} disabled={uploadingScheduleDrafts || pendingScheduleDraftCount === 0}><Database size={16}/>{uploadingScheduleDrafts ? "Đang upload..." : `Upload data${pendingScheduleDraftCount ? ` · ${pendingScheduleDraftCount}` : ""}`}</button>}
+              {isDataModule && module !== "schedules" && <button className="outline-button" onClick={refresh}><Activity size={16}/> Làm mới</button>}
               {isDataModule && canCreate && <button className="create-button desktop-create" onClick={openCreate}><Plus size={17}/> Tạo mã host</button>}
               {screen === "library" && canManageLibrary && <button className="create-button desktop-create" onClick={() => { setEditingLibraryId(undefined); setLibraryDraft({ name: "", description: "", url: "" }); setLibraryModal(true); }}><Plus size={17}/> Thêm sheet</button>}
             </div>
@@ -1240,6 +1332,7 @@ export default function App() {
                                 <span className="live-session-slot-host">{getScheduleHostNames(record) || "Chưa thêm host"}</span>
                                 <span className="live-session-slot-meta">
                                   {isScheduleKept(record) && <em className="keep-mark">KEEP</em>}
+                                  {scheduleDrafts[scheduleDraftKey(division, record)] && <em className="draft-mark">NHÁP</em>}
                                   {record.values.status && <span className={statusClass(record.values.status)}>{isScheduleCancelled(record) ? "Hủy khung" : record.values.status}</span>}
                                   {record.values.room && <small>{record.values.room}</small>}
                                 </span>
@@ -1346,14 +1439,14 @@ export default function App() {
       </nav>
 
       {formOpen && <div className="form-overlay"><form className="record-form" onSubmit={handleSave}>
-        <div className="form-header"><div><span className="eyebrow">{division} · QUẢN LÝ DỮ LIỆU</span><h2>{editing ? "Cập nhật bản ghi" : `Tạo ${config.singular} mới`}</h2><p>{module === "schedules" ? "Chỉ cập nhật host và thông tin vận hành của khung lịch đã import." : module === "backgrounds" ? "Chỉ cập nhật tài nguyên của record brand đã có." : module === "titles" ? "Chỉ sửa title và các tùy chọn ghép." : "Nhập thông tin mã host."}</p></div><button type="button" className="icon-button" onClick={() => setFormOpen(false)} aria-label="Đóng"><X/></button></div>
+        <div className="form-header"><div><span className="eyebrow">{division} · QUẢN LÝ DỮ LIỆU</span><h2>{editing ? "Cập nhật bản ghi" : `Tạo ${config.singular} mới`}</h2><p>{module === "schedules" ? "Lưu nháp trên giao diện trước; dùng Upload data để cập nhật sheet." : module === "backgrounds" ? "Chỉ cập nhật tài nguyên của record brand đã có." : module === "titles" ? "Chỉ sửa title và các tùy chọn ghép." : "Nhập thông tin mã host."}</p></div><button type="button" className="icon-button" onClick={() => setFormOpen(false)} aria-label="Đóng"><X/></button></div>
         <div className="form-content">
           {module === "backgrounds" && <div className="upload-demo-box">
             <div className="upload-demo-copy"><span className="upload-icon"><FolderOpen size={19}/></span><span><b>Chọn thư mục background trên Drive</b><small>Drive mở riêng; lưu link hình vào record brand hiện có.</small></span></div>
             <a className="outline-button upload-button" href="https://drive.google.com/drive/folders/1V6Tf1TBKbll-lC8oE2ynatlP4PAX2QLd" target="_blank" rel="noreferrer"><FolderOpen size={15}/> Mở thư mục Background</a>
           </div>}
           {module === "schedules" && editing && isCpdMonthlyScheduleEdit && <section className="schedule-source-details">
-            <header><b>Thông tin lịch import</b><span>Cột A:N · Chỉ xem</span></header>
+            <header><b>Thông tin lịch import</b></header>
             <div className="schedule-source-grid">{CPD_IMPORTED_SCHEDULE_FIELDS.map(([label, key]) => (
               <div key={key}><small>{label}</small><b>{editing.values[key] || "—"}</b></div>
             ))}</div>
@@ -1375,15 +1468,15 @@ export default function App() {
               return <label className={`form-field ${field.type === "textarea" ? "field-full" : ""}`} key={field.key}>
                 <span>{field.label}{field.required && <i> *</i>}</span>
                 {isCpdMonthlyScheduleEdit && field.key === scheduleHostField ? <>
-                  <select value={hostParts[0] || ""} onChange={event => updateScheduleHostSelection(field.key, 0, event.target.value)}>
+                  <select disabled={!scheduleCanSelectHost} value={hostParts[0] || ""} onChange={event => updateScheduleHostSelection(field.key, 0, event.target.value)}>
                     <option value="">Chọn host</option>
-                    {scheduleHostChoices.map(choice => <option key={choice.name} value={choice.name}>{choice.name}{choice.code ? ` · ${choice.code}` : ""}</option>)}
+                    {scheduleHostChoices.map(choice => <option key={choice.value} value={choice.value}>{schedulePicIsEco ? `${choice.name}${choice.code ? ` · ${choice.code}` : ""}` : `${choice.code || choice.value}${choice.name && choice.name !== choice.value ? ` · ${choice.name}` : ""}`}</option>)}
                   </select>
-                  {showSecondHost && <select value={hostParts[1] || ""} onChange={event => updateScheduleHostSelection(field.key, 1, event.target.value)}>
+                  {showSecondHost && <select disabled={!scheduleCanSelectHost} value={hostParts[1] || ""} onChange={event => updateScheduleHostSelection(field.key, 1, event.target.value)}>
                     <option value="">Chọn host thứ hai</option>
-                    {scheduleHostChoices.map(choice => <option key={choice.name} value={choice.name}>{choice.name}{choice.code ? ` · ${choice.code}` : ""}</option>)}
+                    {scheduleHostChoices.map(choice => <option key={choice.value} value={choice.value}>{schedulePicIsEco ? `${choice.name}${choice.code ? ` · ${choice.code}` : ""}` : `${choice.code || choice.value}${choice.name && choice.name !== choice.value ? ` · ${choice.name}` : ""}`}</option>)}
                   </select>}
-                  <small>{schedulePicIsEco ? "Lưu vào HOST ECO (cột Q)." : "Lưu vào HOST (cột O)."} Khi DUO HOST bật, chọn đủ hai host.</small>
+                  <small>{schedulePicIsEco ? "Lưu vào HOST ECO (cột Q)." : scheduleCanSelectHost ? "Chỉ chọn mã host trong tab ECO ID; lưu vào cột O." : "PIC BAS chỉ được chọn host khi DUO/OP có DUO, F3 hoặc F4."} Khi DUO HOST bật, chọn đủ hai host.</small>
                 </> : isCpdMonthlyScheduleEdit && field.key === "douHost" ? <>
                   <select value={(formValues.douHost || "").trim().toUpperCase() === "X" ? "X" : ""} onChange={event => setFormValues(current => ({ ...current, douHost: event.target.value }))}>
                     <option value="">Không</option><option value="X">Có (X)</option>
@@ -1392,7 +1485,7 @@ export default function App() {
                 </> : field.type === "textarea" ? <textarea required={field.required} value={formValues[field.key] || ""} placeholder={field.hint || ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}/> :
                   field.type === "select" ? <select required={field.required} value={formValues[field.key] ?? options[0] ?? ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}>
                     {isCpdMonthlyScheduleEdit && field.key === "room" && currentRoom && !CPD_LIVE_ROOMS.includes(currentRoom) && <option value={currentRoom} disabled>Giá trị cũ: {currentRoom}</option>}
-                    {options.map(option => <option key={option} value={option}>{field.key === "isKeep" ? (option === "1" ? "Giữ phiên" : "Không giữ") : field.key === "status" ? (option === "" ? "Không đặt trạng thái" : option === "cancel" ? "Hủy khung" : option) : field.key === "room" && option === "" ? "Chưa chọn phòng" : field.key.endsWith("Flag") ? (option === "1" ? "Có" : "Không") : option}</option>)}
+                    {options.map(option => <option key={option} value={option}>{field.key === "isKeep" ? (option === "1" ? "Keep" : "No keep") : field.key === "status" ? (option === "" ? "Không chọn" : "Hủy khung") : field.key === "room" && option === "" ? "Chưa chọn phòng" : field.key.endsWith("Flag") ? (option === "1" ? "Có" : "Không") : option}</option>)}
                   </select> :
                     <input type={field.type === "time" ? "time" : "text"} required={field.required} value={formValues[field.key] || ""} placeholder={field.hint || ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}/>}
                 {field.hint && <small>{field.hint}</small>}
@@ -1408,7 +1501,7 @@ export default function App() {
             <span>Tự động kiểm tra các cụm từ được liệt kê; nội dung nhạy cảm, hàng cấm, bản quyền và thông tin sai lệch cần kiểm tra thủ công.</span>
           </div>}
         </div>
-        <div className="form-footer"><button type="button" className="outline-button" onClick={() => setFormOpen(false)}>Hủy</button><button className="create-button" disabled={saving}><Check size={16}/>{saving ? "Đang lưu..." : "Lưu thay đổi"}</button></div>
+        <div className="form-footer"><button type="button" className="outline-button" onClick={() => setFormOpen(false)}>Hủy</button><button className="create-button" disabled={saving}><Check size={16}/>{saving ? "Đang lưu..." : module === "schedules" ? "Lưu nháp" : "Lưu thay đổi"}</button></div>
       </form></div>}
 
       {libraryModal && <div className="form-overlay"><form className="small-modal" onSubmit={saveLibraryItem}>

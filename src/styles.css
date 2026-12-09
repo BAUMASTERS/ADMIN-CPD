@@ -541,6 +541,7 @@ body{background:var(--bg)}
 .schedule-source-details{margin-bottom:20px;padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2)}
 .schedule-source-details>header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;font-size:10px}
 .schedule-source-details>header span{color:var(--muted);font-size:9px}
+.draft-mark{padding:3px 6px;border:1px solid color-mix(in srgb,var(--amber) 35%,var(--border));border-radius:999px;background:color-mix(in srgb,var(--amber) 10%,var(--surface));color:var(--amber);font-size:8px;font-style:normal;font-weight:800;letter-spacing:.3px}
 .schedule-source-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .schedule-source-grid>div{min-width:0;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
 .schedule-source-grid small,.schedule-source-grid b{display:block;overflow-wrap:anywhere}

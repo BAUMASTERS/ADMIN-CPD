@@ -333,9 +333,19 @@ function validateCpdMonthlyScheduleUpdate_(values, currentValues, spreadsheet) {
   if (duoHost !== '' && duoHost !== 'X') {
     throw new Error('DUO HOST chỉ nhận giá trị X hoặc để trống.');
   }
+  const status = String(values.status || '').trim().toLowerCase();
+  if (status !== '' && status !== 'cancel') {
+    throw new Error('STATUS chỉ nhận cancel hoặc để trống.');
+  }
+  const isKeep = String(values.isKeep || '').trim();
+  if (isKeep !== '' && isKeep !== '0' && isKeep !== '1') {
+    throw new Error('KEEP chỉ nhận 0 hoặc 1.');
+  }
 
   const pic = String(currentValues.pic || '').trim().toUpperCase();
   const hostKey = pic === 'ECO' ? 'hostEco' : 'host';
+  const hostValue = cleanText_(values[hostKey], hostKey);
+  const currentHostValue = String(currentValues[hostKey] || '');
   if (pic === 'ECO' &&
     String(values.host || '') !== String(currentValues.host || '')) {
     throw new Error('Với PIC ECO, tên host cần cập nhật ở cột HOST ECO.');
@@ -344,7 +354,17 @@ function validateCpdMonthlyScheduleUpdate_(values, currentValues, spreadsheet) {
     String(values.hostEco || '') !== String(currentValues.hostEco || '')) {
     throw new Error('Cột HOST ECO chỉ được cập nhật khi PIC là ECO.');
   }
-  const hostValue = cleanText_(values[hostKey], hostKey);
+  const hostChanged = hostValue !== currentHostValue;
+  const sourceDuoOpTokens = String(currentValues.sourceDuoOp || '')
+    .toUpperCase()
+    .split(/[^A-Z0-9]+/)
+    .filter(Boolean);
+  const canBASSelectHost = ['DUO', 'F3', 'F4'].some(function(token) {
+    return sourceDuoOpTokens.indexOf(token) !== -1;
+  });
+  if (pic === 'BAS' && hostChanged && !canBASSelectHost) {
+    throw new Error('PIC BAS chỉ được chọn HOST khi DUO/OP có DUO, F3 hoặc F4.');
+  }
   const hostParts = hostValue ? hostValue.split('|').map(function(value) { return value.trim(); }) : [];
   if (hostParts.some(function(value) { return !value; })) {
     throw new Error('Mỗi host trong cột HOST phải được chọn riêng, phân cách bằng dấu |.');
@@ -359,11 +379,17 @@ function validateCpdMonthlyScheduleUpdate_(values, currentValues, spreadsheet) {
     throw new Error('Muốn chọn hai host, hãy bật DUO HOST.');
   }
 
-  if (hostValue !== String(currentValues[hostKey] || '') && hostParts.length) {
-    const hostGroup = pic === 'ECO' ? 'ECO ID' : 'CPD ID';
-    const hostNames = getScheduleHostNames_(spreadsheet, hostGroup);
-    if (hostParts.some(function(name) { return hostNames.indexOf(name) === -1; })) {
-      throw new Error('Chỉ được chọn host có trong danh sách mã host của division CPD.');
+  if (hostChanged && hostParts.length) {
+    if (pic === 'ECO') {
+      const hostNames = getScheduleHostNames_(spreadsheet, 'ECO ID');
+      if (hostParts.some(function(name) { return hostNames.indexOf(name) === -1; })) {
+        throw new Error('HOST ECO phải có trong danh sách ECO ID.');
+      }
+    } else {
+      const hostCodes = getScheduleHostCodes_(spreadsheet, 'ECO ID');
+      if (hostParts.some(function(code) { return hostCodes.indexOf(code) === -1; })) {
+        throw new Error('HOST chỉ được chọn mã host trong tab ECO ID.');
+      }
     }
   }
 
@@ -382,6 +408,16 @@ function getScheduleHostNames_(spreadsheet, hostGroup) {
   const lastRow = hostConfig.sheet.getLastRow();
   if (lastRow < 2) return [];
   return hostConfig.sheet.getRange(2, hostConfig.nameColumn, lastRow - 1, 1)
+    .getDisplayValues()
+    .map(function(row) { return String(row[0] || '').trim(); })
+    .filter(Boolean);
+}
+
+function getScheduleHostCodes_(spreadsheet, hostGroup) {
+  const hostConfig = getHostConfig_(spreadsheet, hostGroup);
+  const lastRow = hostConfig.sheet.getLastRow();
+  if (lastRow < 2) return [];
+  return hostConfig.sheet.getRange(2, hostConfig.hostCodeColumn, lastRow - 1, 1)
     .getDisplayValues()
     .map(function(row) { return String(row[0] || '').trim(); })
     .filter(Boolean);
