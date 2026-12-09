@@ -1,12 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useState, type FormEvent, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import {
-  Activity, CalendarDays, ChevronDown, ChevronLeft, ChevronRight,
+  Activity, ArrowUp, CalendarDays, ChevronDown, ChevronLeft, ChevronRight,
   Database, FileText, FolderOpen, LockKeyhole, Menu, Moon,
   MoreHorizontal, Package, Pencil, Plus, Search, Sun, Trash2,
   Users, X, Check, Bell, Library, Clock3, Image, LayoutDashboard,
   CircleHelp, ExternalLink, ShieldCheck
 } from "lucide-react";
-import { deleteRecord, listRecords, saveRecord } from "./services/records";
+import { deleteRecord, listRecords, saveRecord, saveScheduleBatch } from "./services/records";
 import {
   cacheReadValue,
   clearAdminSession,
@@ -409,6 +409,7 @@ export default function App() {
   const [screen, setActiveScreen] = useState<Screen>("dashboard");
   const [division, setDivision] = useState<Division>("CPD");
   const [records, setRecords] = useState<RecordItem[]>([]);
+  const firstScheduleRowRef = useRef<HTMLDivElement | null>(null);
   const [query, setQuery] = useState("");
   const [theme, setTheme] = useState<ThemeMode>(() => localStorage.getItem("force-shadow-theme-v2") === "dark" ? "dark" : "light");
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -841,6 +842,22 @@ export default function App() {
     });
   }
 
+  function toggleScheduleKeep(record: RecordItem) {
+    const key = scheduleDraftKey(division, record);
+    setScheduleDrafts(current => {
+      const existingDraft = current[key];
+      const currentValues = { ...record.values, ...existingDraft?.values };
+      return {
+        ...current,
+        [key]: {
+          division,
+          record: existingDraft?.record || record,
+          values: { ...currentValues, isKeep: isScheduleKept({ ...record, values: currentValues }) ? "0" : "1" }
+        }
+      };
+    });
+  }
+
   async function handleSave(event: FormEvent) {
     event.preventDefault();
     if (isCpdMonthlyScheduleEdit) {
@@ -911,39 +928,38 @@ export default function App() {
     }
 
     setUploadingScheduleDrafts(true);
-    const uploadedKeys: string[] = [];
-    const failures: string[] = [];
-    let refreshError = "";
+    const draftKeys = currentDivisionDrafts.map(([key]) => key);
     try {
-      for (const [key, draft] of currentDivisionDrafts) {
-        try {
-          await saveRecord("schedules", draft.values, draft.record, draft.division, "ECO ID");
-          uploadedKeys.push(key);
-        } catch (error) {
-          failures.push(error instanceof Error ? error.message : "Lỗi không xác định.");
-        }
-      }
+      const outcomes = await saveScheduleBatch(currentDivisionDrafts.map(([, draft]) => ({
+        record: draft.record,
+        values: draft.values
+      })), division);
+      const uploadedKeys = draftKeys.filter((_, index) => outcomes[index].success);
+      const failedOutcomes = outcomes.filter(outcome => !outcome.success);
+      let refreshError = "";
+      setScheduleDrafts(current => {
+        const remaining = { ...current };
+        uploadedKeys.forEach(key => { delete remaining[key]; });
+        return remaining;
+      });
       if (uploadedKeys.length) {
-        setScheduleDrafts(current => {
-          const remaining = { ...current };
-          uploadedKeys.forEach(key => { delete remaining[key]; });
-          return remaining;
-        });
         try {
           setRecords(await listRecords("schedules", division, "ECO ID", true));
         } catch (error) {
           refreshError = error instanceof Error ? error.message : "Lỗi không xác định.";
         }
       }
-      if (failures.length || refreshError) {
-        const uploadError = failures.length
-          ? ` ${failures.length} bản ghi chưa hoàn tất: ${failures[0]}`
+      if (failedOutcomes.length || refreshError) {
+        const uploadError = failedOutcomes.length
+          ? ` ${failedOutcomes.length} phiên chưa ghi được: ${failedOutcomes[0].error || "Hãy kiểm tra dữ liệu và thử lại."}`
           : "";
         const reloadError = refreshError ? ` Không tải lại được lịch: ${refreshError}` : "";
-        setToast(`Đã upload ${uploadedKeys.length}/${currentDivisionDrafts.length}.${uploadError}${reloadError}`);
+        setToast(`Đã upload ${uploadedKeys.length}/${draftKeys.length}.${uploadError}${reloadError}`);
       } else {
         setToast(`Đã upload ${uploadedKeys.length} bản ghi lên dữ liệu.`);
       }
+    } catch (error) {
+      setToast(error instanceof Error ? `Upload thất bại: ${error.message}` : "Upload lịch thất bại.");
     } finally {
       setUploadingScheduleDrafts(false);
     }
@@ -1313,31 +1329,31 @@ export default function App() {
                   <div className="daily-session-grid">
                     {dailySessionGroups.map(group => {
                       const platform = platformFilterKey(group.platform);
-                      const kept = group.records.some(isScheduleKept);
                       return <article className="live-session-card" key={group.id}>
                           <header className="live-session-header">
                             <div className="live-session-title">
                               <i className={`platform-tag ${platform.toLowerCase()}`}>{platform}</i>
                               <b>{displayBrandName(group.brand) || "Livestream"} <span>Live</span></b>
-                              {kept && <em className="keep-mark">KEEP</em>}
                             </div>
                             <div className="live-session-range">
                               <b>{group.startTime || "—"}</b><span>–</span><b>{group.endTime || "—"}</b>
                             </div>
                           </header>
                           <div className="live-session-slots">
-                            {group.records.map(record => (
-                              <button type="button" className={`live-session-slot ${isScheduleCancelled(record) ? "cancelled" : ""}`} key={record.id} onClick={() => openEdit(record)}>
-                                <span className="live-session-slot-time">{record.values.startTime || "—"} – {record.values.endTime || "—"}</span>
-                                <span className="live-session-slot-host">{getScheduleHostNames(record) || "Chưa thêm host"}</span>
-                                <span className="live-session-slot-meta">
-                                  {isScheduleKept(record) && <em className="keep-mark">KEEP</em>}
-                                  {scheduleDrafts[scheduleDraftKey(division, record)] && <em className="draft-mark">NHÁP</em>}
-                                  {record.values.status && <span className={statusClass(record.values.status)}>{isScheduleCancelled(record) ? "Hủy khung" : record.values.status}</span>}
-                                  {record.values.room && <small>{record.values.room}</small>}
-                                </span>
-                                <Pencil size={14}/>
-                              </button>
+                            {group.records.map((record, index) => (
+                              <div className="live-session-slot-row" key={record.id} ref={dailySessionGroups[0]?.id === group.id && index === 0 ? firstScheduleRowRef : null}>
+                                <button type="button" className={`live-session-slot ${isScheduleCancelled(record) ? "cancelled" : ""}`} onClick={() => void openEdit(record)}>
+                                  <span className="live-session-slot-time">{record.values.startTime || "—"} – {record.values.endTime || "—"}</span>
+                                  <span className="live-session-slot-host">{getScheduleHostNames(record) || "Chưa thêm host"}</span>
+                                  <span className="live-session-slot-meta">
+                                    {scheduleDrafts[scheduleDraftKey(division, record)] && <em className="draft-mark">NHÁP</em>}
+                                    {record.values.status && <span className={statusClass(record.values.status)}>{isScheduleCancelled(record) ? "Hủy khung" : record.values.status}</span>}
+                                    {record.values.room && <small>{record.values.room}</small>}
+                                  </span>
+                                  <Pencil size={14}/>
+                                </button>
+                                <button type="button" className={`keep-toggle ${isScheduleKept(record) ? "active" : ""}`} aria-pressed={isScheduleKept(record)} onClick={() => toggleScheduleKeep(record)}>KEEP</button>
+                              </div>
                             ))}
                           </div>
                         </article>;
@@ -1345,6 +1361,7 @@ export default function App() {
                   </div>
                   {!dailySessionGroups.length && <div className="empty-state"><CalendarDays size={25}/><b>Không có lịch trong ngày</b><span>Thử chọn ngày khác hoặc đổi bộ lọc.</span></div>}
                 </div>
+                <button type="button" className="schedule-scroll-top" onClick={() => firstScheduleRowRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })} disabled={!dailySessionGroups.length} aria-label="Cuộn về phiên đầu tiên"><ArrowUp size={16}/><span>Đầu lịch</span></button>
               </section>
             ) : module === "backgrounds" ? (
               <section className="data-panel">
@@ -1439,7 +1456,7 @@ export default function App() {
       </nav>
 
       {formOpen && <div className="form-overlay"><form className="record-form" onSubmit={handleSave}>
-        <div className="form-header"><div><span className="eyebrow">{division} · QUẢN LÝ DỮ LIỆU</span><h2>{editing ? "Cập nhật bản ghi" : `Tạo ${config.singular} mới`}</h2><p>{module === "schedules" ? "Lưu nháp trên giao diện trước; dùng Upload data để cập nhật sheet." : module === "backgrounds" ? "Chỉ cập nhật tài nguyên của record brand đã có." : module === "titles" ? "Chỉ sửa title và các tùy chọn ghép." : "Nhập thông tin mã host."}</p></div><button type="button" className="icon-button" onClick={() => setFormOpen(false)} aria-label="Đóng"><X/></button></div>
+        <div className="form-header"><div><span className="eyebrow">{division} · QUẢN LÝ DỮ LIỆU</span><h2>{editing ? "Cập nhật bản ghi" : `Tạo ${config.singular} mới`}</h2><p>{module === "schedules" ? "Lưu trên giao diện trước; dùng Upload data để cập nhật sheet." : module === "backgrounds" ? "Chỉ cập nhật tài nguyên của record brand đã có." : module === "titles" ? "Chỉ sửa title và các tùy chọn ghép." : "Nhập thông tin mã host."}</p></div><button type="button" className="icon-button" onClick={() => setFormOpen(false)} aria-label="Đóng"><X/></button></div>
         <div className="form-content">
           {module === "backgrounds" && <div className="upload-demo-box">
             <div className="upload-demo-copy"><span className="upload-icon"><FolderOpen size={19}/></span><span><b>Chọn thư mục background trên Drive</b><small>Drive mở riêng; lưu link hình vào record brand hiện có.</small></span></div>
@@ -1501,7 +1518,7 @@ export default function App() {
             <span>Tự động kiểm tra các cụm từ được liệt kê; nội dung nhạy cảm, hàng cấm, bản quyền và thông tin sai lệch cần kiểm tra thủ công.</span>
           </div>}
         </div>
-        <div className="form-footer"><button type="button" className="outline-button" onClick={() => setFormOpen(false)}>Hủy</button><button className="create-button" disabled={saving}><Check size={16}/>{saving ? "Đang lưu..." : module === "schedules" ? "Lưu nháp" : "Lưu thay đổi"}</button></div>
+        <div className="form-footer"><button type="button" className="outline-button" onClick={() => setFormOpen(false)}>Hủy</button><button className="create-button" disabled={saving}><Check size={16}/>{saving ? "Đang lưu..." : module === "schedules" ? "Lưu" : "Lưu thay đổi"}</button></div>
       </form></div>}
 
       {libraryModal && <div className="form-overlay"><form className="small-modal" onSubmit={saveLibraryItem}>

@@ -3,7 +3,8 @@ import {
   deleteBackendRecord,
   isBackendEnabled,
   listBackendRecords,
-  saveBackendRecord
+  saveBackendRecord,
+  saveBackendScheduleBatch
 } from "./api";
 
 // Keeps the UI usable as a demo until the Apps Script API is enabled.
@@ -40,6 +41,12 @@ const seed: Record<ModuleKey, RecordItem[]> = {
 };
 
 type Division = "CPD" | "P&G";
+export type ScheduleBatchOutcome = {
+  sourceId: string;
+  rowNumber: number;
+  success: boolean;
+  error?: string;
+};
 const dataByDivision: Record<Division, Record<ModuleKey, RecordItem[]>> = {
   CPD: structuredClone(seed),
   "P&G": structuredClone(seed)
@@ -78,6 +85,21 @@ export async function saveRecord(module: ModuleKey, values: Record<string, strin
     const next = { id: `${module}-${Date.now()}`, rowNumber: data[module].length + 2, version: `demo-${Date.now()}`, values: { ...values } };
     data[module] = [next, ...data[module]];
   }
+}
+
+export async function saveScheduleBatch(
+  records: Array<{ record: RecordItem; values: Record<string, string> }>,
+  division: Division
+): Promise<ScheduleBatchOutcome[]> {
+  if (isBackendEnabled) return saveBackendScheduleBatch(records, division);
+  await Promise.all(records.map(({ record, values }) =>
+    saveRecord("schedules", values, record, division, "ECO ID")
+  ));
+  return records.map(({ record }) => ({
+    sourceId: record.sourceId || "mega",
+    rowNumber: record.rowNumber,
+    success: true
+  }));
 }
 
 export async function deleteRecord(module: ModuleKey, record: RecordItem, division: Division = "CPD", hostGroup = "ECO ID"): Promise<void> {

@@ -135,6 +135,61 @@ function adminSaveRecord(token, section, hostGroup, record, division) {
   }
 }
 
+function adminSaveScheduleRecords(token, records, division) {
+  const requester = requireAdminDivisionAccess_(token, division);
+  if (!Array.isArray(records) || !records.length) {
+    throw new Error('Không có lịch nào cần upload.');
+  }
+  if (records.length > 500) {
+    throw new Error('Mỗi lượt chỉ upload tối đa 500 phiên lịch.');
+  }
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sources = getScheduleSourcesForDivision_(division);
+    const sourceById = Object.create(null);
+    sources.forEach(function(source) { sourceById[source.id] = source.sheet; });
+    const hostDirectoryCache = Object.create(null);
+    const seen = Object.create(null);
+    const updates = records.map(function(record) {
+      if (!record || typeof record !== 'object') {
+        throw new Error('Một bản ghi lịch trong lượt upload không hợp lệ.');
+      }
+      const sourceId = record.sourceId || 'mega';
+      const rowNumber = Number(record.rowNumber);
+      const key = sourceId + ':' + rowNumber;
+      if (seen[key]) throw new Error('Lượt upload có bản ghi lịch bị lặp.');
+      seen[key] = true;
+      return prepareScheduleRecordUpdate_(record, division, sourceById, hostDirectoryCache);
+    });
+    const results = updates.map(function(update) {
+      try {
+        writeScheduleRowCells_(update.sheet, update.rowNumber, update.columns, update.values);
+        return { sourceId: update.sourceId, rowNumber: update.rowNumber, success: true };
+      } catch (error) {
+        return {
+          sourceId: update.sourceId,
+          rowNumber: update.rowNumber,
+          success: false,
+          error: error && error.message ? error.message : String(error)
+        };
+      }
+    });
+    const successCount = results.filter(function(result) { return result.success; }).length;
+    writeAuditLog_(
+      'schedule-batch-upload',
+      division,
+      'schedules',
+      successCount,
+      'Uploaded ' + successCount + ' of ' + updates.length + ' schedule records',
+      requester.username
+    );
+    return { success: successCount === updates.length, count: successCount, results: results };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function adminListLibrary(token) {
   const requester = requireAdminAccess_(token);
   const sheet = getOrCreateLibrarySheet_();
@@ -279,11 +334,22 @@ function adminDeleteRecord(token, section, hostGroup, rowNumber, version, divisi
 }
 
 function saveScheduleRecord_(record, division) {
+  const update = prepareScheduleRecordUpdate_(record, division);
+  writeScheduleRowCells_(update.sheet, update.rowNumber, update.columns, update.values);
+}
+
+function prepareScheduleRecordUpdate_(record, division, sourceById, hostDirectoryCache) {
+  if (!record || typeof record !== 'object' || !record.values || typeof record.values !== 'object') {
+    throw new Error('Dữ liệu gửi lên không hợp lệ.');
+  }
   const sourceId = record.sourceId || 'mega';
   if (sourceId === 'web-data') {
     throw new Error('Nguồn lịch đã thay đổi. Hãy tải lại danh sách trước khi chỉnh sửa.');
   }
-  const sheet = getScheduleSheetBySource_(sourceId, division);
+  const sheet = sourceById
+    ? sourceById[sourceId]
+    : getScheduleSheetBySource_(sourceId, division);
+  if (!sheet) throw new Error('Nguồn lịch không hợp lệ hoặc không thuộc division đang làm việc.');
   const isCpdMonthlySource = isCpdMonthlyScheduleSource_(sourceId);
   const columnIndexes = getScheduleColumnIndexes_(sheet, sourceId);
   const width = Math.max(sheet.getLastColumn(), 20);
@@ -316,7 +382,7 @@ function saveScheduleRecord_(record, division) {
       'sourceHost', 'sourceEco', 'sourceDuoOp']
   );
   if (isCpdMonthlySource) {
-    validateCpdMonthlyScheduleUpdate_(values, currentValues, sheet.getParent());
+    validateCpdMonthlyScheduleUpdate_(values, currentValues, sheet.getParent(), hostDirectoryCache);
   }
 
   const fieldsToWrite = editableFields.filter(key => Object.prototype.hasOwnProperty.call(values, key));
@@ -325,10 +391,10 @@ function saveScheduleRecord_(record, division) {
     throw new Error('Lịch CPD chỉ được cập nhật trong phạm vi cột O:T.');
   }
   const updatedValues = fieldsToWrite.map(key => cleanText_(values[key], key));
-  writeRowCells_(sheet, rowNumber, columns, updatedValues);
+  return { sourceId: sourceId, sheet: sheet, rowNumber: rowNumber, columns: columns, values: updatedValues };
 }
 
-function validateCpdMonthlyScheduleUpdate_(values, currentValues, spreadsheet) {
+function validateCpdMonthlyScheduleUpdate_(values, currentValues, spreadsheet, hostDirectoryCache) {
   const duoHost = String(values.douHost || '').trim().toUpperCase();
   if (duoHost !== '' && duoHost !== 'X') {
     throw new Error('DUO HOST chỉ nhận giá trị X hoặc để trống.');
@@ -381,12 +447,12 @@ function validateCpdMonthlyScheduleUpdate_(values, currentValues, spreadsheet) {
 
   if (hostChanged && hostParts.length) {
     if (pic === 'ECO') {
-      const hostNames = getScheduleHostNames_(spreadsheet, 'ECO ID');
+      const hostNames = getScheduleHostNames_(spreadsheet, 'ECO ID', hostDirectoryCache);
       if (hostParts.some(function(name) { return hostNames.indexOf(name) === -1; })) {
         throw new Error('HOST ECO phải có trong danh sách ECO ID.');
       }
     } else {
-      const hostCodes = getScheduleHostCodes_(spreadsheet, 'ECO ID');
+      const hostCodes = getScheduleHostCodes_(spreadsheet, 'ECO ID', hostDirectoryCache);
       if (hostParts.some(function(code) { return hostCodes.indexOf(code) === -1; })) {
         throw new Error('HOST chỉ được chọn mã host trong tab ECO ID.');
       }
@@ -403,24 +469,32 @@ function validateCpdMonthlyScheduleUpdate_(values, currentValues, spreadsheet) {
   }
 }
 
-function getScheduleHostNames_(spreadsheet, hostGroup) {
+function getScheduleHostNames_(spreadsheet, hostGroup, cache) {
+  const cacheKey = hostGroup + ':names';
+  if (cache && Object.prototype.hasOwnProperty.call(cache, cacheKey)) return cache[cacheKey];
   const hostConfig = getHostConfig_(spreadsheet, hostGroup);
   const lastRow = hostConfig.sheet.getLastRow();
   if (lastRow < 2) return [];
-  return hostConfig.sheet.getRange(2, hostConfig.nameColumn, lastRow - 1, 1)
+  const names = hostConfig.sheet.getRange(2, hostConfig.nameColumn, lastRow - 1, 1)
     .getDisplayValues()
     .map(function(row) { return String(row[0] || '').trim(); })
     .filter(Boolean);
+  if (cache) cache[cacheKey] = names;
+  return names;
 }
 
-function getScheduleHostCodes_(spreadsheet, hostGroup) {
+function getScheduleHostCodes_(spreadsheet, hostGroup, cache) {
+  const cacheKey = hostGroup + ':codes';
+  if (cache && Object.prototype.hasOwnProperty.call(cache, cacheKey)) return cache[cacheKey];
   const hostConfig = getHostConfig_(spreadsheet, hostGroup);
   const lastRow = hostConfig.sheet.getLastRow();
   if (lastRow < 2) return [];
-  return hostConfig.sheet.getRange(2, hostConfig.hostCodeColumn, lastRow - 1, 1)
+  const codes = hostConfig.sheet.getRange(2, hostConfig.hostCodeColumn, lastRow - 1, 1)
     .getDisplayValues()
     .map(function(row) { return String(row[0] || '').trim(); })
     .filter(Boolean);
+  if (cache) cache[cacheKey] = codes;
+  return codes;
 }
 
 function getScheduleRowVersion_(sourceId, row) {
@@ -670,6 +744,18 @@ function writeRowCells_(sheet, rowNumber, columns, values) {
     sheet.getRange(targetRow, column).setNumberFormat('@');
     sheet.getRange(targetRow, column).setValue(value);
   });
+}
+
+function writeScheduleRowCells_(sheet, rowNumber, columns, values) {
+  let start = 0;
+  while (start < columns.length) {
+    let end = start + 1;
+    while (end < columns.length && columns[end] === columns[end - 1] + 1) end++;
+    const range = sheet.getRange(rowNumber, columns[start], 1, end - start);
+    range.setNumberFormat('@');
+    range.setValues([values.slice(start, end)]);
+    start = end;
+  }
 }
 
 function appendRowNumber_(sheet, firstDataRow) {

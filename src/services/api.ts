@@ -299,6 +299,29 @@ export async function saveBackendRecord(
   });
 }
 
+export async function saveBackendScheduleBatch(
+  records: Array<{ record: RecordItem; values: Record<string, string> }>,
+  division: "CPD" | "P&G"
+) {
+  const session = requireSession();
+  const result = await callBackend<{
+    results: Array<{ sourceId: string; rowNumber: number; success: boolean; error?: string }>;
+  }>("adminSaveScheduleRecords", {
+    token: session.token,
+    division,
+    records: records.map(({ record, values }) => ({
+      rowNumber: record.rowNumber,
+      sourceId: record.sourceId,
+      version: record.version,
+      values
+    }))
+  });
+  if (!Array.isArray(result.results) || result.results.length !== records.length) {
+    throw new Error("Apps Script trả kết quả upload batch không đầy đủ.");
+  }
+  return result.results;
+}
+
 export async function deleteBackendRecord(
   module: ModuleKey,
   record: RecordItem,
@@ -323,7 +346,7 @@ async function callBackend<T>(action: string, payload: Record<string, unknown>):
   });
   if (!envelope.success) throw new Error(envelope.error || "Apps Script request thất bại.");
   if (!("data" in envelope)) throw new Error("Apps Script trả phản hồi không đầy đủ.");
-  if (/^admin(?:CreateUser|SaveUser|DeleteUser|SetUserActive|UpdateOwnProfile|SaveDashboardTracking|SaveRecord|DeleteRecord|SaveLibrary|DeleteLibrary)$/.test(action)) {
+  if (/^admin(?:CreateUser|SaveUser|DeleteUser|SetUserActive|UpdateOwnProfile|SaveDashboardTracking|SaveRecord|SaveScheduleRecords|DeleteRecord|SaveLibrary|DeleteLibrary)$/.test(action)) {
     clearReadCache();
   }
   return envelope.data as T;

@@ -72,6 +72,8 @@ function dispatchApiAction_(action, payload) {
       return adminListRecords(payload.token, payload.section, payload.hostGroup, payload.division);
     case 'adminSaveRecord':
       return adminSaveRecord(payload.token, payload.section, payload.hostGroup, payload.record, payload.division);
+    case 'adminSaveScheduleRecords':
+      return adminSaveScheduleRecords(payload.token, payload.records, payload.division);
     case 'adminDeleteRecord':
       return adminDeleteRecord(
         payload.token,
