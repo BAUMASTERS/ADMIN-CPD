@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, type FormEvent, type MouseEvent } from "react";
 import {
   Activity, ArrowUp, CalendarDays, ChevronDown, ChevronLeft, ChevronRight,
   Database, FileText, FolderOpen, LockKeyhole, Menu, Moon,
@@ -145,6 +145,17 @@ function canSelectScheduleHost(pic: string, duoOp: string) {
   if (pic.trim().toUpperCase() !== "BAS") return false;
   const tokens = duoOp.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
   return ["DUO", "F3", "F4"].some(token => tokens.includes(token));
+}
+
+function getScheduleGroupTypes(records: RecordItem[]) {
+  const types = new Map<string, string>();
+  records.forEach(record => {
+    const type = (record.values.type || "").trim();
+    if (type && !types.has(type.toLocaleUpperCase("vi"))) {
+      types.set(type.toLocaleUpperCase("vi"), type);
+    }
+  });
+  return Array.from(types.values()).join(", ");
 }
 
 function scheduleDraftKey(division: Division, record: RecordItem) {
@@ -409,7 +420,6 @@ export default function App() {
   const [screen, setActiveScreen] = useState<Screen>("dashboard");
   const [division, setDivision] = useState<Division>("CPD");
   const [records, setRecords] = useState<RecordItem[]>([]);
-  const firstScheduleRowRef = useRef<HTMLDivElement | null>(null);
   const [query, setQuery] = useState("");
   const [theme, setTheme] = useState<ThemeMode>(() => localStorage.getItem("force-shadow-theme-v2") === "dark" ? "dark" : "light");
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -490,8 +500,18 @@ export default function App() {
     if (!isBackendEnabled) {
       setRecords([]);
       let active = true;
-      listRecords(module, division, hostGroup)
-        .then(result => { if (active) setRecords(result); })
+      const request = module === "schedules" && division === "CPD"
+        ? Promise.all([
+          listRecords(module, division, hostGroup),
+          listRecords("hosts", division, "ECO ID")
+        ]).then(([scheduleRows, ecoHosts]) => {
+          if (!active) return;
+          setRecords(scheduleRows);
+          setScheduleHostRecords({ eco: ecoHosts, cpd: [] });
+        })
+        : listRecords(module, division, hostGroup)
+          .then(result => { if (active) setRecords(result); });
+      request
         .catch(error => {
           if (active) setToast(error instanceof Error ? error.message : "Không thể tải dữ liệu.");
         });
@@ -512,6 +532,9 @@ export default function App() {
     loadAdminBootstrap(division)
       .then(bootstrap => {
         if (!active) return;
+        if (module === "schedules" && division === "CPD") {
+          setScheduleHostRecords({ eco: bootstrap.hostsEco, cpd: [] });
+        }
         const result = module === "schedules" ? bootstrap.schedules
           : module === "backgrounds" ? bootstrap.backgrounds
             : module === "titles" ? bootstrap.titles
@@ -853,6 +876,26 @@ export default function App() {
           division,
           record: existingDraft?.record || record,
           values: { ...currentValues, isKeep: isScheduleKept({ ...record, values: currentValues }) ? "0" : "1" }
+        }
+      };
+    });
+  }
+
+  function updateScheduleHostDraft(record: RecordItem, field: string, index: number, value: string) {
+    const key = scheduleDraftKey(division, record);
+    setScheduleDrafts(current => {
+      const existingDraft = current[key];
+      const currentValues = { ...record.values, ...existingDraft?.values };
+      const hostParts = (currentValues[field] || "").split("|");
+      hostParts[index] = value;
+      if (index === 0 && !value) hostParts[1] = "";
+      const host = hostParts.filter(Boolean).join("|");
+      return {
+        ...current,
+        [key]: {
+          division,
+          record: existingDraft?.record || record,
+          values: { ...currentValues, [field]: host }
         }
       };
     });
@@ -1329,11 +1372,13 @@ export default function App() {
                   <div className="daily-session-grid">
                     {dailySessionGroups.map(group => {
                       const platform = platformFilterKey(group.platform);
+                      const groupTypes = getScheduleGroupTypes(group.records);
                       return <article className="live-session-card" key={group.id}>
                           <header className="live-session-header">
                             <div className="live-session-title">
                               <i className={`platform-tag ${platform.toLowerCase()}`}>{platform}</i>
                               <b>{displayBrandName(group.brand) || "Livestream"} <span>Live</span></b>
+                              {groupTypes && <small className="live-session-types">{groupTypes}</small>}
                             </div>
                             <div className="live-session-range">
                               <b>{group.startTime || "—"}</b><span>–</span><b>{group.endTime || "—"}</b>
@@ -1341,17 +1386,37 @@ export default function App() {
                           </header>
                           <div className="live-session-slots">
                             {group.records.map((record, index) => (
-                              <div className="live-session-slot-row" key={record.id} ref={dailySessionGroups[0]?.id === group.id && index === 0 ? firstScheduleRowRef : null}>
-                                <button type="button" className={`live-session-slot ${isScheduleCancelled(record) ? "cancelled" : ""}`} onClick={() => void openEdit(record)}>
-                                  <span className="live-session-slot-time">{record.values.startTime || "—"} – {record.values.endTime || "—"}</span>
-                                  <span className="live-session-slot-host">{getScheduleHostNames(record) || "Chưa thêm host"}</span>
-                                  <span className="live-session-slot-meta">
-                                    {scheduleDrafts[scheduleDraftKey(division, record)] && <em className="draft-mark">NHÁP</em>}
-                                    {record.values.status && <span className={statusClass(record.values.status)}>{isScheduleCancelled(record) ? "Hủy khung" : record.values.status}</span>}
-                                    {record.values.room && <small>{record.values.room}</small>}
-                                  </span>
-                                  <Pencil size={14}/>
-                                </button>
+                              <div className="live-session-slot-row" key={record.id}>
+                                <div className={`live-session-slot ${isScheduleCancelled(record) ? "cancelled" : ""}`}>
+                                  <button type="button" className="live-session-slot-edit" onClick={() => void openEdit(record)} aria-label={`Sửa phiên ${record.values.startTime || ""} ${record.values.brand || ""}`}>
+                                    <span className="live-session-slot-time">{record.values.startTime || "—"} – {record.values.endTime || "—"}</span>
+                                    <span className="live-session-slot-meta">
+                                      {scheduleDrafts[scheduleDraftKey(division, record)] && <em className="draft-mark">NHÁP</em>}
+                                      {record.values.status && <span className={statusClass(record.values.status)}>{isScheduleCancelled(record) ? "Hủy khung" : record.values.status}</span>}
+                                      {record.values.room && <small>{record.values.room}</small>}
+                                    </span>
+                                  </button>
+                                  {isCpdMonthlyScheduleSource(record.sourceId) ? (() => {
+                                    const isEco = (record.values.pic || "").trim().toUpperCase() === "ECO";
+                                    const hostField = isEco ? "hostEco" : "host";
+                                    const currentHost = record.values[hostField] || "";
+                                    const hostParts = currentHost.split("|");
+                                    const duoEnabled = (record.values.douHost || "").trim().toUpperCase() === "X";
+                                    const showSecondHost = duoEnabled || hostParts.length > 1;
+                                    const canSelect = canSelectScheduleHost(record.values.pic || "", record.values.sourceDuoOp || "");
+                                    const hostChoices = getHostChoices(scheduleHostRecords.eco, currentHost, !isEco);
+                                    return <div className={`live-session-host-controls ${showSecondHost ? "has-duo" : ""}`}>
+                                      <select aria-label={`Host cho phiên ${record.values.startTime || ""}`} disabled={!canSelect} value={hostParts[0] || ""} onChange={event => updateScheduleHostDraft(record, hostField, 0, event.target.value)}>
+                                        <option value="">{canSelect ? "Chọn host" : getScheduleHostNames(record) || "Host chưa chọn được"}</option>
+                                        {hostChoices.map(choice => <option key={choice.value} value={choice.value}>{isEco ? `${choice.name}${choice.code ? ` · ${choice.code}` : ""}` : `${choice.code || choice.value}${choice.name && choice.name !== choice.value ? ` · ${choice.name}` : ""}`}</option>)}
+                                      </select>
+                                      {showSecondHost && <select aria-label={`Host thứ hai cho phiên ${record.values.startTime || ""}`} disabled={!canSelect} value={hostParts[1] || ""} onChange={event => updateScheduleHostDraft(record, hostField, 1, event.target.value)}>
+                                        <option value="">Chọn host 2</option>
+                                        {hostChoices.map(choice => <option key={choice.value} value={choice.value}>{isEco ? `${choice.name}${choice.code ? ` · ${choice.code}` : ""}` : `${choice.code || choice.value}${choice.name && choice.name !== choice.value ? ` · ${choice.name}` : ""}`}</option>)}
+                                      </select>}
+                                    </div>;
+                                  })() : <span className="live-session-slot-host">{getScheduleHostNames(record) || "Chưa thêm host"}</span>}
+                                </div>
                                 <button type="button" className={`keep-toggle ${isScheduleKept(record) ? "active" : ""}`} aria-pressed={isScheduleKept(record)} onClick={() => toggleScheduleKeep(record)}>KEEP</button>
                               </div>
                             ))}
@@ -1361,7 +1426,7 @@ export default function App() {
                   </div>
                   {!dailySessionGroups.length && <div className="empty-state"><CalendarDays size={25}/><b>Không có lịch trong ngày</b><span>Thử chọn ngày khác hoặc đổi bộ lọc.</span></div>}
                 </div>
-                <button type="button" className="schedule-scroll-top" onClick={() => firstScheduleRowRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })} disabled={!dailySessionGroups.length} aria-label="Cuộn về phiên đầu tiên"><ArrowUp size={16}/><span>Đầu lịch</span></button>
+                <button type="button" className="schedule-scroll-top" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} aria-label="Cuộn lên đầu trang" title="Lên đầu trang"><ArrowUp size={16}/></button>
               </section>
             ) : module === "backgrounds" ? (
               <section className="data-panel">
