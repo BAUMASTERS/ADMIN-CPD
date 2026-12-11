@@ -4,6 +4,7 @@ import {
   isBackendEnabled,
   listBackendRecords,
   saveBackendRecord,
+  saveBackendDataBatch,
   saveBackendScheduleBatch
 } from "./api";
 
@@ -47,6 +48,15 @@ export type ScheduleBatchOutcome = {
   success: boolean;
   error?: string;
 };
+export type RecordBatchMutation = {
+  key: string;
+  module: ModuleKey;
+  hostGroup: string;
+  operation: "save" | "create" | "delete";
+  record: RecordItem;
+  values?: Record<string, string>;
+};
+export type RecordBatchOutcome = { key: string; success: boolean; error?: string };
 const dataByDivision: Record<Division, Record<ModuleKey, RecordItem[]>> = {
   CPD: structuredClone(seed),
   "P&G": structuredClone(seed)
@@ -100,6 +110,36 @@ export async function saveScheduleBatch(
     rowNumber: record.rowNumber,
     success: true
   }));
+}
+
+export async function uploadRecordDrafts(
+  mutations: RecordBatchMutation[],
+  division: Division
+): Promise<RecordBatchOutcome[]> {
+  if (isBackendEnabled) return saveBackendDataBatch(mutations, division);
+  const outcomes = await Promise.all(mutations.map(async mutation => {
+    try {
+      if (mutation.operation === "delete") {
+        await deleteRecord(mutation.module, mutation.record, division, mutation.hostGroup);
+      } else {
+        await saveRecord(
+          mutation.module,
+          mutation.values || {},
+          mutation.operation === "create" ? undefined : mutation.record,
+          division,
+          mutation.hostGroup
+        );
+      }
+      return { key: mutation.key, success: true };
+    } catch (error) {
+      return {
+        key: mutation.key,
+        success: false,
+        error: error instanceof Error ? error.message : "Không thể lưu bản ghi."
+      };
+    }
+  }));
+  return outcomes;
 }
 
 export async function deleteRecord(module: ModuleKey, record: RecordItem, division: Division = "CPD", hostGroup = "ECO ID"): Promise<void> {

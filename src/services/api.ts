@@ -322,6 +322,49 @@ export async function saveBackendScheduleBatch(
   return result.results;
 }
 
+export async function saveBackendDataBatch(
+  mutations: Array<{
+    key: string;
+    module: ModuleKey;
+    hostGroup: string;
+    operation: "save" | "create" | "delete";
+    record: RecordItem;
+    values?: Record<string, string>;
+  }>,
+  division: "CPD" | "P&G"
+) {
+  const session = requireSession();
+  const result = await callBackend<{
+    results: Array<{ key: string; success: boolean; error?: string }>;
+  }>("adminSaveDataBatch", {
+    token: session.token,
+    division,
+    mutations: mutations.map(({ key, module, hostGroup, operation, record, values }) => ({
+      key,
+      section: module,
+      hostGroup,
+      operation,
+      record: {
+        rowNumber: operation === "create" ? undefined : record.rowNumber,
+        sourceId: operation === "create" ? undefined : record.sourceId,
+        version: operation === "create" ? undefined : record.version,
+        values: values || {}
+      }
+    }))
+  });
+  if (!Array.isArray(result.results) || result.results.length !== mutations.length) {
+    throw new Error("Apps Script trả kết quả upload batch không đầy đủ.");
+  }
+  if (result.results.some((outcome, index) =>
+    !outcome ||
+    outcome.key !== mutations[index].key ||
+    typeof outcome.success !== "boolean"
+  )) {
+    throw new Error("Apps Script trả kết quả upload batch không khớp với thay đổi đã gửi.");
+  }
+  return result.results;
+}
+
 export async function deleteBackendRecord(
   module: ModuleKey,
   record: RecordItem,
@@ -346,7 +389,7 @@ async function callBackend<T>(action: string, payload: Record<string, unknown>):
   });
   if (!envelope.success) throw new Error(envelope.error || "Apps Script request thất bại.");
   if (!("data" in envelope)) throw new Error("Apps Script trả phản hồi không đầy đủ.");
-  if (/^admin(?:CreateUser|SaveUser|DeleteUser|SetUserActive|UpdateOwnProfile|SaveDashboardTracking|SaveRecord|SaveScheduleRecords|DeleteRecord|SaveLibrary|DeleteLibrary)$/.test(action)) {
+  if (/^admin(?:CreateUser|SaveUser|DeleteUser|SetUserActive|UpdateOwnProfile|SaveDashboardTracking|SaveRecord|SaveScheduleRecords|SaveDataBatch|DeleteRecord|SaveLibrary|DeleteLibrary)$/.test(action)) {
     clearReadCache();
   }
   return envelope.data as T;

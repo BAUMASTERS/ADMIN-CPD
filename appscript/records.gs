@@ -190,6 +190,108 @@ function adminSaveScheduleRecords(token, records, division) {
   }
 }
 
+function adminSaveDataBatch(token, mutations, division) {
+  requireAdminDivisionAccess_(token, division);
+  if (!Array.isArray(mutations) || !mutations.length) {
+    throw new Error('Không có thay đổi nào cần upload.');
+  }
+  if (mutations.length > 500) {
+    throw new Error('Mỗi lượt chỉ upload tối đa 500 thay đổi.');
+  }
+  const results = new Array(mutations.length);
+  const scheduleIndexes = [];
+  const scheduleRecords = [];
+  mutations.forEach(function(mutation, index) {
+    if (!mutation || typeof mutation !== 'object') {
+      results[index] = {
+        key: '',
+        success: false,
+        error: 'Một thay đổi trong lượt upload không hợp lệ.'
+      };
+      return;
+    }
+    if (['schedules', 'backgrounds', 'titles', 'hosts'].indexOf(mutation.section) === -1) {
+      results[index] = {
+        key: mutation.key || '',
+        success: false,
+        error: 'Loại dữ liệu không được hỗ trợ.'
+      };
+      return;
+    }
+    if (['save', 'create', 'delete'].indexOf(mutation.operation) === -1 ||
+      (mutation.section === 'schedules' && mutation.operation !== 'save')) {
+      results[index] = {
+        key: mutation.key || '',
+        success: false,
+        error: 'Thao tác upload không hợp lệ.'
+      };
+      return;
+    }
+    if (mutation.section === 'schedules') {
+      scheduleIndexes.push(index);
+      scheduleRecords.push(mutation.record);
+    }
+  });
+  if (scheduleRecords.length) {
+    try {
+      const scheduleResult = adminSaveScheduleRecords(token, scheduleRecords, division);
+      scheduleIndexes.forEach(function(index, scheduleIndex) {
+        const outcome = scheduleResult.results[scheduleIndex];
+        results[index] = {
+          key: mutations[index].key,
+          success: outcome.success,
+          error: outcome.error
+        };
+      });
+    } catch (error) {
+      scheduleIndexes.forEach(function(index) {
+        results[index] = {
+          key: mutations[index].key,
+          success: false,
+          error: error && error.message ? error.message : String(error)
+        };
+      });
+    }
+  }
+  mutations.forEach(function(mutation, index) {
+    if (results[index]) return;
+    if (!mutation || typeof mutation !== 'object') return;
+    try {
+      if (mutation.operation === 'delete') {
+        if (!mutation.record || typeof mutation.record !== 'object') {
+          throw new Error('Bản ghi cần xóa không hợp lệ.');
+        }
+        adminDeleteRecord(
+          token,
+          mutation.section,
+          mutation.hostGroup,
+          mutation.record.rowNumber,
+          mutation.record.version,
+          division
+        );
+      } else if (mutation.operation === 'save' || mutation.operation === 'create') {
+        adminSaveRecord(
+          token,
+          mutation.section,
+          mutation.hostGroup,
+          mutation.record,
+          division
+        );
+      } else {
+        throw new Error('Thao tác upload không hợp lệ.');
+      }
+      results[index] = { key: mutation.key, success: true };
+    } catch (error) {
+      results[index] = {
+        key: mutation.key,
+        success: false,
+        error: error && error.message ? error.message : String(error)
+      };
+    }
+  });
+  return { results: results };
+}
+
 function adminListLibrary(token) {
   const requester = requireAdminAccess_(token);
   const sheet = getOrCreateLibrarySheet_();
@@ -428,6 +530,9 @@ function validateCpdMonthlyScheduleUpdate_(values, currentValues, spreadsheet, h
   const canBASSelectHost = ['DUO', 'F3', 'F4'].some(function(token) {
     return sourceDuoOpTokens.indexOf(token) !== -1;
   });
+  if (pic === 'BAS' && duoHost === 'X' && sourceDuoOpTokens.indexOf('DUO') === -1) {
+    throw new Error('PIC BAS chỉ được bật DUO HOST khi DUO/OP có DUO.');
+  }
   if (pic === 'BAS' && hostChanged && !canBASSelectHost) {
     throw new Error('PIC BAS chỉ được chọn HOST khi DUO/OP có DUO, F3 hoặc F4.');
   }
@@ -435,10 +540,11 @@ function validateCpdMonthlyScheduleUpdate_(values, currentValues, spreadsheet, h
   if (hostParts.some(function(value) { return !value; })) {
     throw new Error('Mỗi host trong cột HOST phải được chọn riêng, phân cách bằng dấu |.');
   }
-  if (duoHost === 'X' && hostParts.length !== 2) {
-    throw new Error('Đã bật DUO HOST; hãy chọn đúng hai host.');
+  if (hostParts.length > 2) {
+    throw new Error('DUO HOST cho phép tối đa hai host.');
   }
-  if (duoHost === 'X' && hostParts[0].toLocaleLowerCase() === hostParts[1].toLocaleLowerCase()) {
+  if (duoHost === 'X' && hostParts.length === 2 &&
+    hostParts[0].toLocaleLowerCase() === hostParts[1].toLocaleLowerCase()) {
     throw new Error('DUO HOST cần chọn hai host khác nhau.');
   }
   if (duoHost !== 'X' && hostParts.length > 1) {

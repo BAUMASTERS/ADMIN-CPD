@@ -662,7 +662,7 @@ body{background:var(--bg)}
 .live-session-range>b{color:var(--accent)}
 .live-session-range small{width:100%;color:var(--muted);font-size:8px;text-align:right}
 .live-session-slots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-.live-session-slot{min-width:0;display:flex;align-items:center;justify-content:space-between;gap:7px;padding:8px 9px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);text-align:left}
+.live-session-slot{min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;padding:8px 9px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);text-align:left}
 .live-session-slot:hover{border-color:var(--accent)}
 .live-session-slot.cancelled{border-color:color-mix(in srgb,var(--red) 45%,var(--border));background:color-mix(in srgb,var(--red) 6%,var(--surface))}
 .live-session-slot-time{flex:none;font-size:9px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -671,8 +671,9 @@ body{background:var(--bg)}
 .live-session-slot-meta .status{padding:3px 5px;font-size:8px}
 .live-session-slot-meta>small{overflow:hidden;color:var(--muted);font-size:8px;text-overflow:ellipsis;white-space:nowrap}
 .live-session-slot>svg{flex:none;color:var(--muted)}
-.live-session-slot-edit{min-width:0;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0;border:0;background:transparent;color:inherit;text-align:left}
-.live-session-host-controls{min-width:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:5px}
+.live-session-slot-edit{grid-column:1/-1;width:100%;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0;border:0;background:transparent;color:inherit;text-align:left}
+.live-session-host-controls{grid-column:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
+.live-session-host-controls.has-duo{grid-template-columns:repeat(2,minmax(0,1fr))}
 .live-session-host-controls select{width:100%;height:30px;min-width:0;padding:0 7px;border:1px solid var(--border);border-radius:7px;background:var(--surface-2);color:var(--text);font-size:9px}
 .live-session-host-controls select:disabled{opacity:.7}
 .platform-tag{padding:4px 7px;border-radius:6px;background:var(--surface-3);color:var(--text);font-size:8px;font-style:normal;font-weight:700}
@@ -901,17 +902,15 @@ body{
   *,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}
 }
 
-.live-session-slot-row{min-width:0;display:grid;grid-template-columns:minmax(0,1fr) 56px;align-items:stretch;gap:6px}
-.live-session-slot-row .live-session-slot{display:flex;align-items:center;gap:8px;min-width:0}
-.live-session-slot-row .live-session-slot-edit{flex:none}
-.live-session-slot-row .live-session-slot-time{font-size:9px}
-.live-session-slot-row .live-session-slot-meta{flex:1;min-width:0}
-.live-session-slot-row .live-session-host-controls{flex:1;grid-template-columns:minmax(0,1fr)}
-.live-session-slot-row .live-session-host-controls.has-duo{grid-template-columns:repeat(2,minmax(0,1fr))}
-.live-session-slot-row .live-session-host-controls select{padding:0 5px;font-size:8px}
-.keep-toggle{flex:none;min-width:52px;padding:0 7px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--muted);font-size:8px;font-weight:800;letter-spacing:.3px}
+.live-session-slot .live-session-slot-host{grid-column:1}
+.live-session-host-controls select{padding:0 5px;font-size:8px}
+.keep-toggle{grid-column:2;grid-row:2;align-self:center;flex:none;min-width:42px;height:26px;padding:0 6px;border:1px solid var(--border);border-radius:7px;background:var(--surface-2);color:var(--muted);font-size:7px;font-weight:800;letter-spacing:.25px;transition:background .15s ease,border-color .15s ease,color .15s ease}
 .keep-toggle.active{border-color:color-mix(in srgb,var(--green) 45%,var(--border));background:color-mix(in srgb,var(--green) 10%,var(--surface));color:var(--green)}
 .schedule-scroll-top{display:none}
+@media(min-width:761px){
+  .workspace.sidebar-layout-collapsed .daily-session-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .workspace.sidebar-layout-collapsed .live-session-slots{grid-template-columns:minmax(0,1fr)}
+}
 @media(max-width:760px){
   .form-footer{display:flex}
   .form-footer>button{flex:1;min-width:0;white-space:nowrap}
