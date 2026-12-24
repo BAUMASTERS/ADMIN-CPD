@@ -441,11 +441,6 @@ export default function App() {
   const [records, setRecords] = useState<RecordItem[]>([]);
   const [query, setQuery] = useState("");
   const [theme, setTheme] = useState<ThemeMode>(() => localStorage.getItem("force-shadow-theme-v2") === "dark" ? "dark" : "light");
-  const [accent, setAccent] = useState<"celestial" | "velvet" | "cosmic" | "sky">(() => {
-    const saved = localStorage.getItem("force-shadow-accent");
-    return saved === "velvet" || saved === "cosmic" || saved === "sky" ? saved : "celestial";
-  });
-  const [paletteOpen, setPaletteOpen] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem("fs-sidebar-collapsed") === "true");
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
@@ -500,11 +495,6 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("force-shadow-theme-v2", theme);
   }, [theme]);
-
-  useLayoutEffect(() => {
-    document.documentElement.dataset.accent = accent;
-    localStorage.setItem("force-shadow-accent", accent);
-  }, [accent]);
 
   useEffect(() => {
     localStorage.setItem("fs-sidebar-collapsed", String(sidebarCollapsed));
@@ -1414,17 +1404,6 @@ export default function App() {
           <button className="icon-button" aria-label="Thông báo"><Bell size={19}/></button>
           {isDataModule && canCreate && <button className="create-button" onClick={openCreate} aria-label={`Tạo ${config.singular}`} title={`Tạo ${config.singular}`}><Plus size={17}/><span>Tạo {config.singular}</span></button>}
           <button className="icon-button theme-toggle" onClick={() => setTheme(current => current === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"} title={theme === "dark" ? "Giao diện sáng" : "Giao diện tối"}>{theme === "dark" ? <Sun size={19}/> : <Moon size={19}/>}</button>
-          <div className="palette-picker">
-            <button className="palette-trigger" onClick={() => setPaletteOpen(current => !current)} aria-label="Chọn màu giao diện" aria-expanded={paletteOpen}><span className="palette-trigger-gradient"/></button>
-            {paletteOpen && <div className="palette-menu" role="menu">
-              {([
-                ["velvet", "Velvet Red", "#d72f58"],
-                ["cosmic", "Cosmic Blue", "#4d7cff"],
-                ["sky", "Sky Teal", "#2fbca8"],
-                ["celestial", "Celestial Purple", "#9c7cff"]
-              ] as const).map(([key, label, color]) => <button key={key} className={accent === key ? "selected" : ""} onClick={() => { setAccent(key); setPaletteOpen(false); }} role="menuitem"><span style={{ background: color }}/><b>{label}</b>{accent === key && <Check size={14}/>}</button>)}
-            </div>}
-          </div>
         </div>
       </header>
 
