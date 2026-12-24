@@ -4,8 +4,46 @@ function adminListRecords(token, section, hostGroup, division) {
     return getScheduleSourcesForDivision_(division)
       .reduce((records, source) => records.concat(listScheduleRecordsFromSheet_(source)), []);
   }
+  if (section === 'equipment') return adminListEquipmentRecords_(division);
 
   return adminListRecordsFromSpreadsheet_(getAdminSpreadsheet_(division), section, hostGroup);
+}
+
+function adminListEquipmentRecords_(division) {
+  const sheet = getEquipmentSheet_();
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+  const rows = sheet.getRange(2, 1, lastRow - 1, 5).getDisplayValues();
+  return rows.map(function(row, index) {
+    if (String(row[0] || '').trim() !== division) return null;
+    return {
+      rowNumber: index + 2,
+      version: makeRowVersion_(row),
+      values: {
+        name: String(row[1] || ''),
+        type: String(row[2] || ''),
+        model: String(row[3] || ''),
+        quantity: String(row[4] || '')
+      }
+    };
+  }).filter(Boolean);
+}
+
+function getEquipmentSheet_() {
+  const spreadsheet = SpreadsheetApp.openById(ADMIN_ACCOUNT_DIRECTORY_SPREADSHEET_ID);
+  let sheet = spreadsheet.getSheetByName('THIET_BI');
+  if (!sheet) sheet = spreadsheet.insertSheet('THIET_BI');
+  const headers = ['Division', 'Tên thiết bị', 'Loại', 'Hãng / Model', 'Số lượng'];
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+  } else {
+    const currentHeaders = sheet.getRange(1, 1, 1, headers.length).getDisplayValues()[0];
+    if (currentHeaders.join('|') !== headers.join('|')) {
+      throw new Error('Tab THIET_BI đã có cấu trúc khác. Không thể tự động ghi đè tiêu đề.');
+    }
+  }
+  if (!spreadsheet.getSheetByName('THONG_SO')) spreadsheet.insertSheet('THONG_SO');
+  return sheet;
 }
 
 function adminListRecordsFromSpreadsheet_(spreadsheet, section, hostGroup) {
@@ -56,32 +94,39 @@ function adminListRecordsFromSpreadsheet_(spreadsheet, section, hostGroup) {
   throw new Error('Loại dữ liệu không được hỗ trợ.');
 }
 
-function adminBootstrapData(token, division) {
+function adminBootstrapData(token, division, section, hostGroup) {
   requireAdminDivisionAccess_(token, division);
-  const spreadsheet = division === 'CPD' ? getAdminSpreadsheet_(division) : null;
-  const schedules = division === 'CPD'
-    ? getScheduleSourcesForDivision_(division, spreadsheet)
-      .reduce((records, source) => records.concat(listScheduleRecordsFromSheet_(source)), [])
-    : getScheduleSourcesForDivision_(division)
+  const requestedSection = section || 'all';
+  const includeAll = requestedSection === 'all';
+  const includeSchedules = includeAll || requestedSection === 'dashboard' || requestedSection === 'schedules';
+  const includeBackgrounds = includeAll || requestedSection === 'backgrounds';
+  const includeTitles = includeAll || requestedSection === 'titles';
+  const includeEquipment = includeAll || requestedSection === 'equipment';
+  const includeEcoHosts = includeAll || includeTitles ||
+    (division === 'CPD' && requestedSection === 'schedules') ||
+    (requestedSection === 'hosts' && hostGroup === 'ECO ID');
+  const includeBasHosts = includeAll || includeTitles ||
+    (requestedSection === 'hosts' && hostGroup !== 'ECO ID');
+  const result = { division: division };
+  if (includeSchedules) {
+    result.schedules = getScheduleSourcesForDivision_(division)
       .reduce((records, source) => records.concat(listScheduleRecordsFromSheet_(source)), []);
-  if (division === 'P&G') {
-    return {
-      division: division,
-      schedules: schedules,
-      backgrounds: [],
-      titles: [],
-      hostsEco: [],
-      hostsBas: []
-    };
   }
-  return {
-    division: division,
-    schedules: schedules,
-    backgrounds: adminListRecordsFromSpreadsheet_(spreadsheet, 'backgrounds', ''),
-    titles: adminListRecordsFromSpreadsheet_(spreadsheet, 'titles', ''),
-    hostsEco: adminListRecordsFromSpreadsheet_(spreadsheet, 'hosts', 'ECO ID'),
-    hostsBas: adminListRecordsFromSpreadsheet_(spreadsheet, 'hosts', 'CPD ID')
-  };
+  if (includeEquipment) result.equipment = adminListEquipmentRecords_(division);
+  if (division === 'P&G') {
+    if (includeBackgrounds) result.backgrounds = [];
+    if (includeTitles) result.titles = [];
+    if (includeEcoHosts) result.hostsEco = [];
+    if (includeBasHosts) result.hostsBas = [];
+    return result;
+  }
+  const needsCpdSpreadsheet = includeBackgrounds || includeTitles || includeEcoHosts || includeBasHosts;
+  const spreadsheet = needsCpdSpreadsheet ? getAdminSpreadsheet_(division) : null;
+  if (includeBackgrounds) result.backgrounds = adminListRecordsFromSpreadsheet_(spreadsheet, 'backgrounds', '');
+  if (includeTitles) result.titles = adminListRecordsFromSpreadsheet_(spreadsheet, 'titles', '');
+  if (includeEcoHosts) result.hostsEco = adminListRecordsFromSpreadsheet_(spreadsheet, 'hosts', 'ECO ID');
+  if (includeBasHosts) result.hostsBas = adminListRecordsFromSpreadsheet_(spreadsheet, 'hosts', 'CPD ID');
+  return result;
 }
 
 function listScheduleRecordsFromSheet_(source) {
@@ -125,6 +170,8 @@ function adminSaveRecord(token, section, hostGroup, record, division) {
     } else if (section === 'hosts') {
       const spreadsheet = getAdminSpreadsheet_(division);
       saveHostRecord_(spreadsheet, hostGroup, record);
+    } else if (section === 'equipment') {
+      saveEquipmentRecord_(division, record);
     } else {
       throw new Error('Loại dữ liệu không được hỗ trợ.');
     }
@@ -210,7 +257,7 @@ function adminSaveDataBatch(token, mutations, division) {
       };
       return;
     }
-    if (['schedules', 'backgrounds', 'titles', 'hosts'].indexOf(mutation.section) === -1) {
+    if (['schedules', 'backgrounds', 'titles', 'hosts', 'equipment'].indexOf(mutation.section) === -1) {
       results[index] = {
         key: mutation.key || '',
         success: false,
@@ -421,12 +468,20 @@ function adminDeleteRecord(token, section, hostGroup, rowNumber, version, divisi
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    const spreadsheet = getAdminSpreadsheet_(division);
-    const sheet = getSectionSheet_(spreadsheet, section, hostGroup, division);
+    const spreadsheet = section === 'equipment'
+      ? SpreadsheetApp.openById(ADMIN_ACCOUNT_DIRECTORY_SPREADSHEET_ID)
+      : getAdminSpreadsheet_(division);
+    const sheet = section === 'equipment'
+      ? getEquipmentSheet_()
+      : getSectionSheet_(spreadsheet, section, hostGroup, division);
     const hostConfig = section === 'hosts' ? getHostConfig_(spreadsheet, hostGroup) : null;
-    const width = section === 'hosts' ? 2 : 20;
+    const width = section === 'hosts' ? 2 : section === 'equipment' ? 5 : 20;
     const startColumn = hostConfig ? hostConfig.nameColumn : 1;
     verifyCurrentRow_(sheet, row, startColumn, width, version);
+    if (section === 'equipment' &&
+      String(sheet.getRange(row, 1).getDisplayValue() || '').trim() !== division) {
+      throw new Error('Thiết bị không thuộc division đang làm việc.');
+    }
     sheet.getRange(row, startColumn, 1, width).clearContent();
     writeAuditLog_('record-delete', division, section, row, section + ' record deleted', requester.username);
     return { success: true };
@@ -814,6 +869,30 @@ function saveHostRecord_(spreadsheet, hostGroup, record) {
     cleanText_(values.hostCode, 'hostCode')
   ];
   writeRowCells_(hostConfig.sheet, rowNumber, [hostConfig.nameColumn, hostConfig.hostCodeColumn], row);
+}
+
+function saveEquipmentRecord_(division, record) {
+  const sheet = getEquipmentSheet_();
+  const values = record.values;
+  validateRequired_(values, ['name', 'type', 'quantity']);
+  const quantityText = String(values.quantity || '').trim();
+  const quantity = Number(quantityText);
+  if (!/^[1-9]\d*$/.test(quantityText) || !isFinite(quantity)) {
+    throw new Error('Số lượng thiết bị phải là số nguyên lớn hơn 0.');
+  }
+  const rowNumber = getTargetRow_(sheet, record, 5, 1, 2);
+  if (record.rowNumber !== undefined && record.rowNumber !== null && record.rowNumber !== '' &&
+    String(sheet.getRange(rowNumber, 1).getDisplayValue() || '').trim() !== division) {
+    throw new Error('Thiết bị không thuộc division đang làm việc.');
+  }
+  const row = [
+    division,
+    cleanText_(values.name, 'Tên thiết bị'),
+    cleanText_(values.type, 'Loại thiết bị'),
+    cleanText_(values.model, 'Hãng / Model'),
+    quantityText
+  ];
+  writeRowCells_(sheet, rowNumber, [1, 2, 3, 4, 5], row);
 }
 
 function getTargetRow_(sheet, record, width, startColumn, firstDataRow) {

@@ -40,11 +40,12 @@ export type AdminLibraryItem = {
 
 export type AdminBootstrapData = {
   division: "CPD" | "P&G";
-  schedules: RecordItem[];
-  backgrounds: RecordItem[];
-  titles: RecordItem[];
-  hostsEco: RecordItem[];
-  hostsBas: RecordItem[];
+  schedules?: RecordItem[];
+  backgrounds?: RecordItem[];
+  titles?: RecordItem[];
+  hostsEco?: RecordItem[];
+  hostsBas?: RecordItem[];
+  equipment?: RecordItem[];
   error?: string;
 };
 
@@ -60,6 +61,7 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim() || "";
 const SESSION_KEY = "force-shadow-session";
 const READ_CACHE_PREFIX = "force-shadow-read-cache:";
 const READ_CACHE_TTL_MS = 300_000;
+const OPERATIONAL_CACHE_TTL_MS = 86_400_000;
 const readCache = new Map<string, { expiresAt: number; value: unknown }>();
 const inFlightReads = new Map<string, Promise<unknown>>();
 const inFlightBootstrap = new Map<string, Promise<AdminBootstrapData>>();
@@ -113,33 +115,69 @@ export async function loginAdmin(username: string, password: string): Promise<Lo
   return session;
 }
 
-export async function loadAdminBootstrap(division: "CPD" | "P&G"): Promise<AdminBootstrapData> {
+export async function loadAdminBootstrap(
+  division: "CPD" | "P&G",
+  section: ModuleKey | "dashboard" | "all" = "all",
+  hostGroup = "ECO ID"
+): Promise<AdminBootstrapData> {
   const session = requireSession();
-  const key = `${session.username}:${division}`;
-  const cachedBootstrap = {
-    division,
-    schedules: peekReadCache<RecordItem[]>(`records:${session.username}:${division}:schedules:ECO ID`),
-    backgrounds: peekReadCache<RecordItem[]>(`records:${session.username}:${division}:backgrounds:`),
-    titles: peekReadCache<RecordItem[]>(`records:${session.username}:${division}:titles:`),
-    hostsEco: peekReadCache<RecordItem[]>(`records:${session.username}:${division}:hosts:ECO ID`),
-    hostsBas: peekReadCache<RecordItem[]>(`records:${session.username}:${division}:hosts:CPD ID`)
-  };
-  if (cachedBootstrap.schedules && cachedBootstrap.backgrounds && cachedBootstrap.titles &&
-    cachedBootstrap.hostsEco && cachedBootstrap.hostsBas) {
-    return cachedBootstrap as AdminBootstrapData;
+  const key = `${session.username}:${division}:${section}:${hostGroup}`;
+  const cachedBootstrap: AdminBootstrapData = { division };
+  const isAll = section === "all";
+  const needsSchedules = isAll || section === "dashboard" || section === "schedules";
+  const needsBackgrounds = isAll || section === "backgrounds";
+  const needsTitles = isAll || section === "titles";
+  const needsEquipment = isAll || section === "equipment";
+  const needsEcoHosts = isAll || needsTitles ||
+    (division === "CPD" && section === "schedules") ||
+    (section === "hosts" && hostGroup === "ECO ID");
+  const needsBasHosts = isAll || needsTitles ||
+    (section === "hosts" && hostGroup !== "ECO ID");
+  const requiredCacheValues: Array<RecordItem[] | undefined> = [];
+  const readCached = (module: ModuleKey, group = "") =>
+    peekReadCache<RecordItem[]>(`records:${session.username}:${division}:${module}:${group}`);
+  if (needsSchedules) {
+    cachedBootstrap.schedules = readCached("schedules", "ECO ID");
+    requiredCacheValues.push(cachedBootstrap.schedules);
+  }
+  if (needsBackgrounds) {
+    cachedBootstrap.backgrounds = readCached("backgrounds");
+    requiredCacheValues.push(cachedBootstrap.backgrounds);
+  }
+  if (needsTitles) {
+    cachedBootstrap.titles = readCached("titles");
+    requiredCacheValues.push(cachedBootstrap.titles);
+  }
+  if (needsEcoHosts) {
+    cachedBootstrap.hostsEco = readCached("hosts", "ECO ID");
+    requiredCacheValues.push(cachedBootstrap.hostsEco);
+  }
+  if (needsBasHosts) {
+    cachedBootstrap.hostsBas = readCached("hosts", "CPD ID");
+    requiredCacheValues.push(cachedBootstrap.hostsBas);
+  }
+  if (needsEquipment) {
+    cachedBootstrap.equipment = readCached("equipment");
+    requiredCacheValues.push(cachedBootstrap.equipment);
+  }
+  if (requiredCacheValues.every(value => value !== undefined)) {
+    return cachedBootstrap;
   }
   const pending = inFlightBootstrap.get(key);
   if (pending) return pending;
   let request: Promise<AdminBootstrapData>;
   request = callBackend<AdminBootstrapData>("adminBootstrap", {
     token: session.token,
-    division
+    division,
+    section,
+    hostGroup
   }).then(bootstrap => {
-    cacheReadValue(`records:${session.username}:${division}:schedules:ECO ID`, bootstrap.schedules);
-    cacheReadValue(`records:${session.username}:${division}:backgrounds:`, bootstrap.backgrounds);
-    cacheReadValue(`records:${session.username}:${division}:titles:`, bootstrap.titles);
-    cacheReadValue(`records:${session.username}:${division}:hosts:ECO ID`, bootstrap.hostsEco);
-    cacheReadValue(`records:${session.username}:${division}:hosts:CPD ID`, bootstrap.hostsBas);
+    if (bootstrap.schedules) cacheReadValue(`records:${session.username}:${division}:schedules:ECO ID`, bootstrap.schedules);
+    if (bootstrap.backgrounds) cacheReadValue(`records:${session.username}:${division}:backgrounds:`, bootstrap.backgrounds);
+    if (bootstrap.titles) cacheReadValue(`records:${session.username}:${division}:titles:`, bootstrap.titles);
+    if (bootstrap.hostsEco) cacheReadValue(`records:${session.username}:${division}:hosts:ECO ID`, bootstrap.hostsEco);
+    if (bootstrap.hostsBas) cacheReadValue(`records:${session.username}:${division}:hosts:CPD ID`, bootstrap.hostsBas);
+    if (bootstrap.equipment) cacheReadValue(`records:${session.username}:${division}:equipment:`, bootstrap.equipment);
     return bootstrap;
   }).finally(() => {
     if (inFlightBootstrap.get(key) === request) inFlightBootstrap.delete(key);
@@ -414,9 +452,12 @@ export function peekReadCache<T>(key: string): T | undefined {
 }
 
 export function cacheReadValue<T>(key: string, value: T) {
-  const entry = { value, expiresAt: Date.now() + READ_CACHE_TTL_MS };
+  const isOperationalRecord = /^records:[^:]+:(?:CPD|P&G):(?:schedules|backgrounds|titles|hosts|equipment):/.test(key);
+  const entry = {
+    value,
+    expiresAt: Date.now() + (isOperationalRecord ? OPERATIONAL_CACHE_TTL_MS : READ_CACHE_TTL_MS)
+  };
   readCache.set(key, entry);
-  const isOperationalRecord = /^records:[^:]+:(?:CPD|P&G):(?:schedules|backgrounds|titles|hosts):/.test(key);
   if (!isOperationalRecord) return;
   try {
     sessionStorage.setItem(`${READ_CACHE_PREFIX}${key}`, JSON.stringify(entry));
@@ -457,7 +498,7 @@ function clearReadCache(preserveOperationalCache = false) {
     Object.keys(sessionStorage)
       .filter(key => key.startsWith(READ_CACHE_PREFIX))
       .filter(key => !preserveOperationalCache ||
-        !/^force-shadow-read-cache:records:[^:]+:(?:CPD|P&G):(?:schedules|backgrounds|titles|hosts):/.test(key))
+        !/^force-shadow-read-cache:records:[^:]+:(?:CPD|P&G):(?:schedules|backgrounds|titles|hosts|equipment):/.test(key))
       .forEach(key => sessionStorage.removeItem(key));
   } catch {
     // Session storage is optional for cache behavior.

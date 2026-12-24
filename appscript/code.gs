@@ -65,7 +65,7 @@ function dispatchApiAction_(action, payload) {
     case 'adminLogin':
       return adminLogin(payload.username, payload.password, payload.division);
     case 'adminBootstrap':
-      return adminBootstrapData(payload.token, payload.division);
+      return adminBootstrapData(payload.token, payload.division, payload.section, payload.hostGroup);
     case 'adminLogout':
       return adminLogout(payload.token);
     case 'adminListRecords':

@@ -38,6 +38,10 @@ const seed: Record<ModuleKey, RecordItem[]> = {
     { id: "host-004", rowNumber: 5, version: "demo-4", values: { name: "Nguyễn D", hostCode: "ECO002" } },
     { id: "host-002", rowNumber: 3, version: "demo-2", values: { name: "Trần B", hostCode: "CPD012" } },
     { id: "host-003", rowNumber: 4, version: "demo-3", values: { name: "Nguyễn C", hostCode: "CPD013" } }
+  ],
+  equipment: [
+    { id: "equipment-001", rowNumber: 2, version: "demo-1", values: { name: "Micro không dây", type: "Âm thanh", model: "Shure BLX24", quantity: "2" } },
+    { id: "equipment-002", rowNumber: 3, version: "demo-2", values: { name: "Đèn LED", type: "Ánh sáng", model: "Godox SL60W", quantity: "4" } }
   ]
 };
 
@@ -79,8 +83,8 @@ export async function listRecords(module: ModuleKey, division: Division = "CPD",
 export async function saveRecord(module: ModuleKey, values: Record<string, string>, existing?: RecordItem, division: Division = "CPD", hostGroup = "ECO ID"): Promise<void> {
   if (isBackendEnabled) return saveBackendRecord(module, values, existing, division, hostGroup);
   await wait(260);
-  if (module !== "hosts" && !existing) {
-    throw new Error("Chỉ có thể tạo mới mã host.");
+  if (module !== "hosts" && module !== "equipment" && !existing) {
+    throw new Error("Chỉ có thể tạo mới mã host hoặc thiết bị.");
   }
   const data = dataByDivision[division];
   if (existing) {
@@ -145,8 +149,8 @@ export async function uploadRecordDrafts(
 export async function deleteRecord(module: ModuleKey, record: RecordItem, division: Division = "CPD", hostGroup = "ECO ID"): Promise<void> {
   if (isBackendEnabled) return deleteBackendRecord(module, record, division, hostGroup);
   await wait(220);
-  if (module !== "hosts") {
-    throw new Error("Chỉ có thể xóa mã host.");
+  if (module !== "hosts" && module !== "equipment") {
+    throw new Error("Chỉ có thể xóa mã host hoặc thiết bị.");
   }
   dataByDivision[division][module] = dataByDivision[division][module].filter(item => item.id !== record.id);
 }

@@ -1,4 +1,4 @@
-export type ModuleKey = "schedules" | "backgrounds" | "titles" | "hosts";
+export type ModuleKey = "schedules" | "backgrounds" | "titles" | "hosts" | "equipment";
 export type ThemeMode = "light" | "dark";
 
 export type RecordItem = {
@@ -12,7 +12,7 @@ export type RecordItem = {
 export type FieldConfig = {
   key: string;
   label: string;
-  type?: "text" | "textarea" | "time" | "select" | "url";
+  type?: "text" | "textarea" | "time" | "select" | "url" | "number";
   required?: boolean;
   options?: string[];
   hint?: string;
@@ -89,7 +89,24 @@ export const moduleConfig: Record<ModuleKey, ModuleConfig> = {
       { key: "name", label: "Tên host", required: true, group: "Thông tin host" },
       { key: "hostCode", label: "Mã host", required: true, group: "Thông tin host" }
     ]
+  },
+  equipment: {
+    title: "Quản lý thiết bị",
+    description: "Danh sách thiết bị dùng chung cho CPD và P&G.",
+    singular: "thiết bị",
+    columns: [
+      { key: "name", label: "Tên thiết bị" },
+      { key: "type", label: "Loại" },
+      { key: "model", label: "Hãng / Model" },
+      { key: "quantity", label: "Số lượng" }
+    ],
+    fields: [
+      { key: "name", label: "Tên thiết bị", required: true, group: "Thông tin thiết bị" },
+      { key: "type", label: "Loại", required: true, group: "Thông tin thiết bị" },
+      { key: "model", label: "Hãng / Model", group: "Thông tin thiết bị" },
+      { key: "quantity", label: "Số lượng", type: "number", required: true, hint: "Nhập số nguyên lớn hơn 0.", group: "Thông tin thiết bị" }
+    ]
   }
 };
 
-export const moduleKeys: ModuleKey[] = ["schedules", "backgrounds", "titles", "hosts"];
+export const moduleKeys: ModuleKey[] = ["schedules", "backgrounds", "titles", "hosts", "equipment"];

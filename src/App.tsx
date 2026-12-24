@@ -4,7 +4,7 @@ import {
   Database, FileText, FolderOpen, LockKeyhole, Menu, Moon,
   MoreHorizontal, Package, Pencil, Plus, Search, Sun, Trash2,
   Users, X, Check, Bell, Library, Clock3, Image, LayoutDashboard,
-  CircleHelp, ExternalLink, ShieldCheck
+  CircleHelp, ExternalLink, ShieldCheck, RefreshCw, HardDrive
 } from "lucide-react";
 import { listRecords, uploadRecordDrafts } from "./services/records";
 import {
@@ -45,6 +45,7 @@ const dashboardLinks: DashboardLink[] = [
   { key: "backgrounds", label: "Background", description: "Quản lý hình ảnh", Icon: Package, cpdOnly: true },
   { key: "titles", label: "Title", description: "Mẫu tiêu đề live", Icon: FileText, cpdOnly: true },
   { key: "hosts", label: "Mã host", description: "Tên và mã host", Icon: Users, cpdOnly: true },
+  { key: "equipment", label: "Quản lý thiết bị", description: "Danh sách và số lượng thiết bị", Icon: HardDrive },
   { key: "library", label: "Thư viện", description: "Sheet và tài liệu dùng chung", Icon: Library },
   { key: "livestream-checking", label: "Livestream Checking", description: "Kiểm tra phiên live", Icon: Clock3, comingSoon: true },
   { key: "warning-checking", label: "Warning Checking", description: "Theo dõi cảnh báo", Icon: CircleHelp, comingSoon: true },
@@ -113,7 +114,8 @@ const icons = {
   schedules: CalendarDays,
   backgrounds: Package,
   titles: FileText,
-  hosts: Users
+  hosts: Users,
+  equipment: HardDrive
 };
 
 function scheduleSourceId(record: RecordItem) {
@@ -375,6 +377,12 @@ function getDisplayValue(module: ModuleKey, record: RecordItem, key: string) {
   return value[key] || "—";
 }
 
+const TITLE_FLAG_FIELDS = [
+  ["hostFlag", "Mã host"],
+  ["timeFlag", "Giờ"],
+  ["dateFlag", "Ngày"]
+] as const;
+
 function statusClass(value = "") {
   if (/hủy|cancel|declined/i.test(value)) return "status status-red";
   if (/hoàn tất|done|accepted|đang live|đang hoạt động/i.test(value)) return "status status-green";
@@ -478,8 +486,8 @@ export default function App() {
   const isDataModule = moduleKeys.includes(screen as ModuleKey);
   const module = (isDataModule ? screen : "schedules") as ModuleKey;
   const config = moduleConfig[module];
-  const canCreate = module === "hosts" && division === "CPD";
-  const canDelete = module === "hosts" && division === "CPD";
+  const canCreate = (module === "hosts" && division === "CPD") || module === "equipment";
+  const canDelete = (module === "hosts" && division === "CPD") || module === "equipment";
   const canManageLibrary = isBackendEnabled ? adminSession?.role === "superadmin" : demoRole === "superadmin";
 
   useLayoutEffect(() => {
@@ -540,16 +548,23 @@ export default function App() {
       setRecords([]);
     }
     let active = true;
-    loadAdminBootstrap(division)
+    loadAdminBootstrap(division, module, hostGroup)
       .then(bootstrap => {
         if (!active) return;
+        const hostsEco = bootstrap.hostsEco || [];
+        const hostsBas = bootstrap.hostsBas || [];
+        const hostCodeLengths = [...hostsEco, ...hostsBas]
+          .map(host => Array.from(host.values.hostCode || "").length)
+          .filter(Boolean);
+        if (hostCodeLengths.length) setMaxHostCodeLength(Math.max(...hostCodeLengths));
         if (module === "schedules" && division === "CPD") {
-          setScheduleHostRecords({ eco: bootstrap.hostsEco, cpd: [] });
+          setScheduleHostRecords({ eco: hostsEco, cpd: [] });
         }
-        const result = module === "schedules" ? bootstrap.schedules
-          : module === "backgrounds" ? bootstrap.backgrounds
-            : module === "titles" ? bootstrap.titles
-              : hostGroup === "ECO ID" ? bootstrap.hostsEco : bootstrap.hostsBas;
+        const result = module === "schedules" ? bootstrap.schedules || []
+          : module === "backgrounds" ? bootstrap.backgrounds || []
+            : module === "titles" ? bootstrap.titles || []
+              : module === "equipment" ? bootstrap.equipment || []
+                : hostGroup === "ECO ID" ? hostsEco : hostsBas;
         setRecords(result.map(record => ({
           ...record,
           id: record.id || `${record.sourceId || "record"}:${record.rowNumber}`
@@ -598,10 +613,10 @@ export default function App() {
       setDashboardLoading(true);
     }
     let active = true;
-    loadAdminBootstrap(division)
+    loadAdminBootstrap(division, "dashboard")
       .then(bootstrap => {
         if (active) {
-          const schedules = bootstrap.schedules.map(record => ({
+          const schedules = (bootstrap.schedules || []).map(record => ({
             ...record,
             id: record.id || `${record.sourceId || "record"}:${record.rowNumber}`
           }));
@@ -805,6 +820,22 @@ export default function App() {
     }
   }
 
+  async function refreshModuleData() {
+    if (!isDataModule) return;
+    try {
+      const activeHostGroup = module === "hosts" ? hostGroup : module === "schedules" ? "ECO ID" : "";
+      const refreshed = await listRecords(module, division, activeHostGroup, true);
+      setRecords(refreshed);
+      if (module === "schedules" && division === "CPD") {
+        const ecoHosts = await listRecords("hosts", division, "ECO ID", true);
+        setScheduleHostRecords({ eco: ecoHosts, cpd: [] });
+      }
+      setToast("Đã tải lại dữ liệu mới nhất.");
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Không thể tải lại dữ liệu.");
+    }
+  }
+
   async function handleLogout() {
     try {
       await logoutAdmin();
@@ -921,8 +952,38 @@ export default function App() {
     });
   }
 
+  function toggleTitleFlag(record: RecordItem, field: (typeof TITLE_FLAG_FIELDS)[number][0]) {
+    const key = recordDraftKey(division, "titles", record);
+    const values = { ...record.values, ...recordDrafts[key]?.values };
+    const updatedValues = { ...values, [field]: values[field] === "1" ? "0" : "1" };
+    if (platformFilterKey(record.values.platform || "") === "TTS" &&
+      getComposedTitleLength(updatedValues, maxHostCodeLength) > 32) {
+      setToast("Title sau khi ghép vượt 32 ký tự.");
+      return;
+    }
+    setRecordDrafts(current => {
+      const existingDraft = current[key];
+      return {
+        ...current,
+        [key]: {
+          division,
+          module: "titles",
+          hostGroup: "",
+          operation: "save",
+          record: existingDraft?.record || record,
+          values: updatedValues
+        }
+      };
+    });
+  }
+
   async function handleSave(event: FormEvent) {
     event.preventDefault();
+    if (module === "equipment" &&
+      (!/^[1-9]\d*$/.test((formValues.quantity || "").trim()) || !Number.isSafeInteger(Number(formValues.quantity)))) {
+      setToast("Số lượng thiết bị phải là số nguyên lớn hơn 0.");
+      return;
+    }
     if (isCpdMonthlyScheduleEdit) {
       const hostValue = (formValues[scheduleHostField] || "").trim();
       const hostParts = hostValue ? hostValue.split("|").map(value => value.trim()) : [];
@@ -1043,7 +1104,7 @@ export default function App() {
   }
 
   async function handleDelete(record: RecordItem) {
-    if (!window.confirm("Đánh dấu xóa mã host? Thay đổi chỉ được ghi lên dữ liệu sau khi bấm Upload data.")) return;
+    if (!window.confirm(`Đánh dấu xóa ${config.singular}? Thay đổi chỉ được ghi lên dữ liệu sau khi bấm Upload data.`)) return;
     const priorEntry = Object.entries(recordDrafts).find(([, draft]) =>
       draft.division === division && draft.module === module && draft.record.id === record.id
     );
@@ -1306,7 +1367,7 @@ export default function App() {
         <div className="top-actions">
           <label className="division-picker"><span>Division</span><select value={division} onChange={event => setDivision(event.target.value as Division)}><option value="CPD" disabled={!canAccessDivision(adminSession?.role, "CPD")}>CPD</option><option value="P&G" disabled={!canAccessDivision(adminSession?.role, "P&G")}>P&amp;G</option></select><ChevronDown size={14}/></label>
           <button className="icon-button" aria-label="Thông báo"><Bell size={19}/></button>
-          {isDataModule && canCreate && <button className="create-button" onClick={openCreate}><Plus size={17}/><span>Tạo {config.singular}</span></button>}
+          {isDataModule && canCreate && <button className="create-button" onClick={openCreate} aria-label={`Tạo ${config.singular}`} title={`Tạo ${config.singular}`}><Plus size={17}/><span>Tạo {config.singular}</span></button>}
           <button className="icon-button theme-toggle" onClick={() => setTheme(current => current === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"} title={theme === "dark" ? "Giao diện sáng" : "Giao diện tối"}>{theme === "dark" ? <Sun size={19}/> : <Moon size={19}/>}</button>
         </div>
       </header>
@@ -1330,8 +1391,8 @@ export default function App() {
               key,
               moduleConfig[key].title,
               icons[key],
-              division === "P&G" && key !== "schedules" ? "CPD" : undefined,
-              division === "P&G" && key !== "schedules"
+              division === "P&G" && !["schedules", "equipment"].includes(key) ? "CPD" : undefined,
+              division === "P&G" && !["schedules", "equipment"].includes(key)
             ))}
             {navButton("library", "Thư viện", Library)}
           </nav>
@@ -1359,7 +1420,8 @@ export default function App() {
             </div>
             <div className="heading-actions">
               {isDataModule && <button className="create-button" onClick={() => void uploadPendingDrafts()} disabled={uploadingDrafts || pendingDraftCount === 0}><Database size={16}/>{uploadingDrafts ? "Đang upload..." : `Upload data${pendingDraftCount ? ` · ${pendingDraftCount}` : ""}`}</button>}
-              {isDataModule && canCreate && <button className="create-button desktop-create" onClick={openCreate}><Plus size={17}/> Tạo mã host</button>}
+              {isDataModule && <button className="outline-button data-refresh-button" onClick={() => void refreshModuleData()} aria-label="Tải lại dữ liệu mới nhất" title="Tải lại dữ liệu mới nhất"><RefreshCw size={15}/><span>Tải lại</span></button>}
+              {isDataModule && canCreate && <button className="create-button desktop-create" onClick={openCreate}><Plus size={17}/> Tạo {config.singular}</button>}
               {screen === "library" && canManageLibrary && <button className="create-button desktop-create" onClick={() => { setEditingLibraryId(undefined); setLibraryDraft({ name: "", description: "", url: "" }); setLibraryModal(true); }}><Plus size={17}/> Thêm sheet</button>}
             </div>
           </section>}
@@ -1501,18 +1563,19 @@ export default function App() {
                 <div className="desktop-table-wrap"><table className="data-table">
                   <thead><tr>{config.columns.map(column => <th key={column.key}>{column.label}</th>)}<th>Thao tác</th></tr></thead>
                   <tbody>{filtered.map(record => <tr key={record.id}>
-                    {config.columns.map(column => <td key={column.key}>{column.key === "flags" ? <span className="cell-chip">{getDisplayValue(module, record, column.key)}</span> : <span className={["brand", "title", "name", "hostCode"].includes(column.key) ? "cell-strong" : ""}>{getDisplayValue(module, record, column.key)}</span>}</td>)}
+                    {config.columns.map(column => <td key={column.key}>{column.key === "flags" ? <div className="title-flag-toggles">{TITLE_FLAG_FIELDS.map(([field, label]) => <button type="button" key={field} className={`title-flag-toggle ${record.values[field] === "1" ? "active" : ""}`} aria-pressed={record.values[field] === "1"} onClick={() => toggleTitleFlag(record, field)}>{label}</button>)}</div> : <span className={["brand", "title", "name", "hostCode"].includes(column.key) ? "cell-strong" : ""}>{getDisplayValue(module, record, column.key)}</span>}</td>)}
                     <td><div className="row-actions"><button onClick={() => openEdit(record)} aria-label="Sửa"><Pencil size={16}/></button>{canDelete && <button onClick={() => handleDelete(record)} aria-label="Xóa"><Trash2 size={16}/></button>}</div></td>
                   </tr>)}</tbody>
                 </table>{!filtered.length && <div className="empty-state"><Database size={25}/><b>Không có dữ liệu</b><span>{canCreate ? "Thử từ khóa khác hoặc tạo mã host mới." : "Thử thay đổi từ khóa tìm kiếm."}</span></div>}</div>
                 <div className="mobile-record-list">{filtered.map(record => <article className="record-card" key={record.id}>
-                  <div className="record-card-top"><div><span className="record-overline">{module === "hosts" ? record.values.hostCode : record.values.platform}</span><h3>{record.values.brand || record.values.name}</h3></div></div>
-                  <div className="record-details">{config.columns.slice(1).map(column => <div key={column.key}><small>{column.label}</small><span>{getDisplayValue(module, record, column.key)}</span></div>)}</div>
+                  <div className="record-card-top"><div><span className="record-overline">{module === "hosts" ? record.values.hostCode : module === "equipment" ? record.values.type : record.values.platform}</span><h3>{record.values.brand || record.values.name}</h3></div></div>
+                  <div className="record-details">{config.columns.slice(1).map(column => <div key={column.key}><small>{column.label}</small>{column.key === "flags" ? <div className="title-flag-toggles">{TITLE_FLAG_FIELDS.map(([field, label]) => <button type="button" key={field} className={`title-flag-toggle ${record.values[field] === "1" ? "active" : ""}`} aria-pressed={record.values[field] === "1"} onClick={() => toggleTitleFlag(record, field)}>{label}</button>)}</div> : <span>{getDisplayValue(module, record, column.key)}</span>}</div>)}</div>
                   <div className="record-card-actions"><button onClick={() => openEdit(record)}><Pencil size={15}/> Chỉnh sửa</button>{canDelete && <button className="danger-action" onClick={() => handleDelete(record)}><Trash2 size={15}/> Xóa</button>}</div>
                 </article>)}</div>
                 <div className="panel-footer"><span>Hiển thị {filtered.length} / {records.length} bản ghi</span></div>
                 {module === "titles" && <div className="asset-notice"><LockKeyhole size={15}/> Title chỉ được sửa nội dung và thành phần ghép. Không thể thêm/xóa; sàn và thương hiệu được khóa.</div>}
                 {module === "hosts" && <div className="asset-notice"><ShieldCheck size={15}/> Danh sách mã host đang xem: {hostGroup === "ECO ID" ? "ECO" : "BAS"}.</div>}
+                {module === "equipment" && <div className="asset-notice"><HardDrive size={15}/> Danh sách được lưu theo division trong tab THIET_BI. Tab THONG_SO đã tạo và để trống để bổ sung cấu trúc sau.</div>}
               </section>
             )}
           </>}
@@ -1570,7 +1633,7 @@ export default function App() {
       </nav>
 
       {formOpen && <div className="form-overlay"><form className="record-form" onSubmit={handleSave}>
-        <div className="form-header"><div><span className="eyebrow">{division} · QUẢN LÝ DỮ LIỆU</span><h2>{editing ? "Cập nhật bản ghi" : `Tạo ${config.singular} mới`}</h2><p>Lưu nháp trên giao diện; bấm Upload data để ghi thay đổi. {module === "backgrounds" ? "Chỉ cập nhật tài nguyên của record brand đã có." : module === "titles" ? "Chỉ sửa title và các tùy chọn ghép." : module === "hosts" ? "Thông tin host mới sẽ được tạo khi upload." : "Lịch import chỉ cho phép sửa các trường vận hành."}</p></div><button type="button" className="icon-button" onClick={() => setFormOpen(false)} aria-label="Đóng"><X/></button></div>
+        <div className="form-header"><div><span className="eyebrow">{division} · QUẢN LÝ DỮ LIỆU</span><h2>{editing ? "Cập nhật bản ghi" : `Tạo ${config.singular} mới`}</h2><p>Lưu nháp trên giao diện; bấm Upload data để ghi thay đổi. {module === "backgrounds" ? "Chỉ cập nhật tài nguyên của record brand đã có." : module === "titles" ? "Chỉ sửa title và các tùy chọn ghép." : module === "hosts" ? "Thông tin host mới sẽ được tạo khi upload." : module === "equipment" ? "Thông tin thiết bị được phân chia theo division." : "Lịch import chỉ cho phép sửa các trường vận hành."}</p></div><button type="button" className="icon-button" onClick={() => setFormOpen(false)} aria-label="Đóng"><X/></button></div>
         <div className="form-content">
           {module === "backgrounds" && <div className="upload-demo-box">
             <div className="upload-demo-copy"><span className="upload-icon"><FolderOpen size={19}/></span><span><b>Chọn thư mục background trên Drive</b><small>Drive mở riêng; lưu link hình vào record brand hiện có.</small></span></div>
@@ -1619,7 +1682,7 @@ export default function App() {
                     {isCpdMonthlyScheduleEdit && field.key === "room" && currentRoom && !CPD_LIVE_ROOMS.includes(currentRoom) && <option value={currentRoom} disabled>Giá trị cũ: {currentRoom}</option>}
                     {options.map(option => <option key={option} value={option}>{field.key === "isKeep" ? (option === "1" ? "Keep" : "No keep") : field.key === "status" ? (option === "" ? "Không chọn" : "Hủy khung") : field.key === "room" && option === "" ? "Chưa chọn phòng" : field.key.endsWith("Flag") ? (option === "1" ? "Có" : "Không") : option}</option>)}
                   </select> :
-                    <input type={field.type === "time" ? "time" : "text"} required={field.required} value={formValues[field.key] || ""} placeholder={field.hint || ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}/>}
+                    <input type={field.type === "time" ? "time" : field.type === "number" ? "number" : "text"} min={field.type === "number" ? 1 : undefined} step={field.type === "number" ? 1 : undefined} required={field.required} value={formValues[field.key] || ""} placeholder={field.hint || ""} onChange={event => setFormValues(current => ({ ...current, [field.key]: event.target.value }))}/>}
                 {field.hint && <small>{field.hint}</small>}
               </label>;
             })}
