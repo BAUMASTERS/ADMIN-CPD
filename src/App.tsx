@@ -1378,19 +1378,17 @@ export default function App() {
         <form className="auth-card" onSubmit={handleLogin}>
           <section className="auth-showcase">
             <div className="auth-brand"><span className="brand-symbol"><b>FS</b></span><span>FORCE SHADOW<small>OPERATIONS WORKSPACE</small></span></div>
-            <div className="auth-showcase-copy"><span className="auth-overline">OPERATIONS · CPD · P&amp;G</span><h2>Điều hành<br/>trong tầm kiểm soát.</h2><p>Một không gian tập trung cho lịch livestream, dữ liệu và vận hành đội ngũ.</p></div>
-            <div className="auth-showcase-footer"><span>SECURE WORKSPACE</span><i/> <span>ADMIN PORTAL</span></div>
+            <div className="auth-showcase-copy"><span className="auth-overline">OPERATIONS WORKSPACE</span><h2>Chào mừng<br/>trở lại.</h2></div>
+            <div className="auth-showcase-footer">CPD <i/> P&amp;G</div>
           </section>
           <section className="auth-form-panel">
-            <span className="auth-connection"><i/>Kết nối bảo mật qua Apps Script</span>
-            <span className="auth-overline">CHÀO MỪNG TRỞ LẠI</span>
             <h1>Đăng nhập</h1>
-            <p className="auth-description">Dùng tài khoản quản trị đã được cấp để tiếp tục.</p>
+            <p className="auth-description">Tài khoản quản trị</p>
             <label className="form-field"><span>Tên tài khoản</span><input autoComplete="username" required value={loginUsername} onChange={event => setLoginUsername(event.target.value)}/></label>
             <label className="form-field"><span>Mật khẩu</span><input type="password" autoComplete="current-password" required value={loginPassword} onChange={event => setLoginPassword(event.target.value)}/></label>
             {loginError && <p className="auth-error" role="alert">{loginError}</p>}
             <button className="create-button auth-submit" disabled={loginPending}>{loginPending ? "Đang xác thực..." : "Đăng nhập"}</button>
-            <span className="auth-security"><LockKeyhole size={14}/> Phiên đăng nhập được xác thực an toàn.</span>
+            <span className="auth-security"><LockKeyhole size={14}/> Bảo mật qua Apps Script</span>
           </section>
         </form>
       </main>
