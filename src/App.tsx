@@ -1376,15 +1376,22 @@ export default function App() {
     return (
       <main className="auth-page">
         <form className="auth-card" onSubmit={handleLogin}>
-          <div className="auth-brand"><span className="brand-symbol"><b>FS</b></span><span>FORCE SHADOW<small>OPERATIONS WORKSPACE</small></span></div>
-          <span className="auth-connection"><i/>Đăng nhập qua Apps Script</span>
-          <h1>Đăng nhập quản trị</h1>
-          <p>Dùng tài khoản admin đã được cấp trong hệ thống.</p>
-          <label className="form-field"><span>Tên tài khoản</span><input autoComplete="username" required value={loginUsername} onChange={event => setLoginUsername(event.target.value)}/></label>
-          <label className="form-field"><span>Mật khẩu</span><input type="password" autoComplete="current-password" required value={loginPassword} onChange={event => setLoginPassword(event.target.value)}/></label>
-          {loginError && <p className="auth-error" role="alert">{loginError}</p>}
-          <button className="create-button auth-submit" disabled={loginPending}>{loginPending ? "Đang đăng nhập..." : "Đăng nhập"}</button>
-          <span className="auth-security"><LockKeyhole size={13}/> Phiên đăng nhập được xác thực bởi Apps Script.</span>
+          <section className="auth-showcase">
+            <div className="auth-brand"><span className="brand-symbol"><b>FS</b></span><span>FORCE SHADOW<small>OPERATIONS WORKSPACE</small></span></div>
+            <div className="auth-showcase-copy"><span className="auth-overline">OPERATIONS · CPD · P&amp;G</span><h2>Điều hành<br/>trong tầm kiểm soát.</h2><p>Một không gian tập trung cho lịch livestream, dữ liệu và vận hành đội ngũ.</p></div>
+            <div className="auth-showcase-footer"><span>SECURE WORKSPACE</span><i/> <span>ADMIN PORTAL</span></div>
+          </section>
+          <section className="auth-form-panel">
+            <span className="auth-connection"><i/>Kết nối bảo mật qua Apps Script</span>
+            <span className="auth-overline">CHÀO MỪNG TRỞ LẠI</span>
+            <h1>Đăng nhập</h1>
+            <p className="auth-description">Dùng tài khoản quản trị đã được cấp để tiếp tục.</p>
+            <label className="form-field"><span>Tên tài khoản</span><input autoComplete="username" required value={loginUsername} onChange={event => setLoginUsername(event.target.value)}/></label>
+            <label className="form-field"><span>Mật khẩu</span><input type="password" autoComplete="current-password" required value={loginPassword} onChange={event => setLoginPassword(event.target.value)}/></label>
+            {loginError && <p className="auth-error" role="alert">{loginError}</p>}
+            <button className="create-button auth-submit" disabled={loginPending}>{loginPending ? "Đang xác thực..." : "Đăng nhập"}</button>
+            <span className="auth-security"><LockKeyhole size={14}/> Phiên đăng nhập được xác thực an toàn.</span>
+          </section>
         </form>
       </main>
     );
