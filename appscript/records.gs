@@ -431,7 +431,7 @@ function adminDeleteLibrary(token, item) {
 }
 
 function getOrCreateLibrarySheet_() {
-  const spreadsheet = SpreadsheetApp.openById(FORCE_SHADOW_ADMIN_SPREADSHEET_ID);
+  const spreadsheet = SpreadsheetApp.openById(ADMIN_ACCOUNT_DIRECTORY_SPREADSHEET_ID);
   let sheet = spreadsheet.getSheetByName('LIBRARY');
   if (!sheet) {
     sheet = spreadsheet.insertSheet('LIBRARY');

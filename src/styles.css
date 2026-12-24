@@ -501,6 +501,42 @@ body{background:var(--bg)}
 .title-flag-toggle{min-height:27px;padding:0 8px;border:1px solid var(--border);border-radius:7px;background:var(--surface-2);color:var(--muted);font-size:9px;font-weight:600;white-space:nowrap}
 .title-flag-toggle.active{border-color:color-mix(in srgb,var(--blue) 35%,var(--border));background:color-mix(in srgb,var(--blue) 13%,var(--surface));color:var(--blue)}
 .title-flag-toggle:hover{border-color:var(--accent);color:var(--text)}
+.inline-title-input{width:min(420px,100%);min-height:38px;max-height:76px;resize:vertical;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text);font-size:11px;line-height:1.4}
+.inline-title-input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 15%,transparent)}
+
+:root[data-theme="dark"]{
+  --bg:#0b0917;
+  --surface:#151126;
+  --surface-2:#1d1830;
+  --surface-3:#292044;
+  --text:#f2efff;
+  --muted:#aaa3c4;
+  --subtle:#81799f;
+  --border:#332a55;
+  --accent:#9c7cff;
+  --accent-strong:#7357df;
+  --accent-soft:#32264f;
+  --shadow:0 20px 60px #05030dcc;
+  --ice-blue:#9c7cff;
+}
+:root[data-theme="dark"][data-accent="blue"],:root[data-theme="dark"][data-accent="green"]{--accent:#9c7cff;--accent-strong:#7357df;--accent-soft:#32264f}
+:root[data-theme="dark"] body{background-color:var(--bg)}
+:root[data-theme="dark"] body::before{
+  content:"";
+  position:fixed;
+  inset:0;
+  z-index:-1;
+  pointer-events:none;
+  background:
+    radial-gradient(circle at 18% 22%,#d8cdfd99 0 1px,transparent 1.5px),
+    radial-gradient(circle at 72% 16%,#ffffffb8 0 1px,transparent 1.5px),
+    radial-gradient(circle at 54% 48%,#b8a4ff80 0 1px,transparent 1.5px),
+    radial-gradient(circle at 88% 68%,#ffffff73 0 1px,transparent 1.5px),
+    radial-gradient(circle at 31% 78%,#9c7cff66 0 1.2px,transparent 1.8px),
+    radial-gradient(circle at 8% 92%,#ffffff80 0 1px,transparent 1.5px),
+    linear-gradient(135deg,#090716 0%,#17102c 55%,#25184a 100%);
+  background-size:170px 170px,220px 220px,260px 260px,190px 190px,240px 240px,210px 210px,100% 100%;
+}
 .library-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 17px}
 .library-filter-tabs{display:flex;gap:5px;padding:3px;border:1px solid var(--border);border-radius:9px;background:var(--surface-2)}
 .library-filter-tabs button{height:29px;padding:0 11px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-size:9px}

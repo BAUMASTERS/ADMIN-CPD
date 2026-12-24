@@ -119,7 +119,7 @@ function jsonOutput_(value) {
 
 function writeAuditLog_(action, division, section, rowNumber, detail, actor) {
   try {
-    const spreadsheet = SpreadsheetApp.openById(FORCE_SHADOW_ADMIN_SPREADSHEET_ID);
+    const spreadsheet = SpreadsheetApp.openById(ADMIN_ACCOUNT_DIRECTORY_SPREADSHEET_ID);
     let sheet = spreadsheet.getSheetByName('AUDIT_LOG');
     if (!sheet) sheet = spreadsheet.insertSheet('AUDIT_LOG');
     if (sheet.getLastRow() === 0) {

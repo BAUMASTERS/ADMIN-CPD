@@ -977,6 +977,34 @@ export default function App() {
     });
   }
 
+  function updateTitleText(record: RecordItem, value: string) {
+    const key = recordDraftKey(division, "titles", record);
+    const values = { ...record.values, ...recordDrafts[key]?.values, title: value };
+    if (platformFilterKey(record.values.platform || "") === "TTS" &&
+      getComposedTitleLength(values, maxHostCodeLength) > 32) {
+      setToast("Title sau khi ghép vượt 32 ký tự.");
+      return;
+    }
+    if (platformFilterKey(record.values.platform || "") === "SHP") {
+      const blockedTerm = getShopeeBlockedTerm(value);
+      if (blockedTerm) {
+        setToast(`Title có cụm từ Shopee cần tránh: "${blockedTerm}".`);
+        return;
+      }
+    }
+    setRecordDrafts(current => ({
+      ...current,
+      [key]: {
+        division,
+        module: "titles",
+        hostGroup: "",
+        operation: "save",
+        record: current[key]?.record || record,
+        values
+      }
+    }));
+  }
+
   async function handleSave(event: FormEvent) {
     event.preventDefault();
     if (module === "equipment" &&
@@ -1563,14 +1591,18 @@ export default function App() {
                 <div className="desktop-table-wrap"><table className="data-table">
                   <thead><tr>{config.columns.map(column => <th key={column.key}>{column.label}</th>)}<th>Thao tác</th></tr></thead>
                   <tbody>{filtered.map(record => <tr key={record.id}>
-                    {config.columns.map(column => <td key={column.key}>{column.key === "flags" ? <div className="title-flag-toggles">{TITLE_FLAG_FIELDS.map(([field, label]) => <button type="button" key={field} className={`title-flag-toggle ${record.values[field] === "1" ? "active" : ""}`} aria-pressed={record.values[field] === "1"} onClick={() => toggleTitleFlag(record, field)}>{label}</button>)}</div> : <span className={["brand", "title", "name", "hostCode"].includes(column.key) ? "cell-strong" : ""}>{getDisplayValue(module, record, column.key)}</span>}</td>)}
-                    <td><div className="row-actions"><button onClick={() => openEdit(record)} aria-label="Sửa"><Pencil size={16}/></button>{canDelete && <button onClick={() => handleDelete(record)} aria-label="Xóa"><Trash2 size={16}/></button>}</div></td>
+                    {config.columns.map(column => {
+                      if (column.key === "flags") return <td key={column.key}><div className="title-flag-toggles">{TITLE_FLAG_FIELDS.map(([field, label]) => <button type="button" key={field} className={`title-flag-toggle ${({...record.values, ...recordDrafts[recordDraftKey(division, "titles", record)]?.values})[field] === "1" ? "active" : ""}`} aria-pressed={({...record.values, ...recordDrafts[recordDraftKey(division, "titles", record)]?.values})[field] === "1"} onClick={() => toggleTitleFlag(record, field)}>{label}</button>)}</div></td>;
+                      if (module === "titles" && column.key === "title") return <td key={column.key}><textarea className="inline-title-input" aria-label={`Sửa title ${record.values.brand || ""}`} value={({...record.values, ...recordDrafts[recordDraftKey(division, "titles", record)]?.values}).title || ""} onChange={event => updateTitleText(record, event.target.value)}/></td>;
+                      return <td key={column.key}><span className={["brand", "title", "name", "hostCode"].includes(column.key) ? "cell-strong" : ""}>{getDisplayValue(module, record, column.key)}</span></td>;
+                    })}
+                    <td><div className="row-actions">{module !== "titles" && <button onClick={() => openEdit(record)} aria-label="Sửa"><Pencil size={16}/></button>}{canDelete && <button onClick={() => handleDelete(record)} aria-label="Xóa"><Trash2 size={16}/></button>}</div></td>
                   </tr>)}</tbody>
                 </table>{!filtered.length && <div className="empty-state"><Database size={25}/><b>Không có dữ liệu</b><span>{canCreate ? "Thử từ khóa khác hoặc tạo mã host mới." : "Thử thay đổi từ khóa tìm kiếm."}</span></div>}</div>
                 <div className="mobile-record-list">{filtered.map(record => <article className="record-card" key={record.id}>
                   <div className="record-card-top"><div><span className="record-overline">{module === "hosts" ? record.values.hostCode : module === "equipment" ? record.values.type : record.values.platform}</span><h3>{record.values.brand || record.values.name}</h3></div></div>
-                  <div className="record-details">{config.columns.slice(1).map(column => <div key={column.key}><small>{column.label}</small>{column.key === "flags" ? <div className="title-flag-toggles">{TITLE_FLAG_FIELDS.map(([field, label]) => <button type="button" key={field} className={`title-flag-toggle ${record.values[field] === "1" ? "active" : ""}`} aria-pressed={record.values[field] === "1"} onClick={() => toggleTitleFlag(record, field)}>{label}</button>)}</div> : <span>{getDisplayValue(module, record, column.key)}</span>}</div>)}</div>
-                  <div className="record-card-actions"><button onClick={() => openEdit(record)}><Pencil size={15}/> Chỉnh sửa</button>{canDelete && <button className="danger-action" onClick={() => handleDelete(record)}><Trash2 size={15}/> Xóa</button>}</div>
+                  <div className="record-details">{config.columns.slice(1).map(column => <div key={column.key}><small>{column.label}</small>{column.key === "flags" ? <div className="title-flag-toggles">{TITLE_FLAG_FIELDS.map(([field, label]) => <button type="button" key={field} className={`title-flag-toggle ${({...record.values, ...recordDrafts[recordDraftKey(division, "titles", record)]?.values})[field] === "1" ? "active" : ""}`} aria-pressed={({...record.values, ...recordDrafts[recordDraftKey(division, "titles", record)]?.values})[field] === "1"} onClick={() => toggleTitleFlag(record, field)}>{label}</button>)}</div> : module === "titles" && column.key === "title" ? <textarea className="inline-title-input" aria-label={`Sửa title ${record.values.brand || ""}`} value={({...record.values, ...recordDrafts[recordDraftKey(division, "titles", record)]?.values}).title || ""} onChange={event => updateTitleText(record, event.target.value)}/> : <span>{getDisplayValue(module, record, column.key)}</span>}</div>)}</div>
+                  <div className="record-card-actions">{module !== "titles" && <button onClick={() => openEdit(record)}><Pencil size={15}/> Chỉnh sửa</button>}{canDelete && <button className="danger-action" onClick={() => handleDelete(record)}><Trash2 size={15}/> Xóa</button>}</div>
                 </article>)}</div>
                 <div className="panel-footer"><span>Hiển thị {filtered.length} / {records.length} bản ghi</span></div>
                 {module === "titles" && <div className="asset-notice"><LockKeyhole size={15}/> Title chỉ được sửa nội dung và thành phần ghép. Không thể thêm/xóa; sàn và thương hiệu được khóa.</div>}
