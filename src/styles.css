@@ -143,8 +143,6 @@
 
 :root{--bg:#110d11;--surface:#1d171c;--surface-2:#261e24;--surface-3:#34272f;--text:#f4eef3;--muted:#afa2ac;--subtle:#82727e;--border:#3c2d38;--accent:#a83258;--accent-strong:#8d294c;--accent-soft:#38202b;--burgundy:#a83258;--ice-blue:#9bd8f2;--amber:#eab45a;--green:#57c99a;--red:#f07781;--blue:#85c9f0;--shadow:0 20px 60px #08060980}
 :root[data-theme="light"]{--bg:#f1f8fb;--surface:#fff;--surface-2:#f3faff;--surface-3:#e2f2f8;--text:#1c2930;--muted:#687d88;--subtle:#8b9da5;--border:#d4e7ef;--accent:#60bfe3;--accent-strong:#358eaf;--accent-soft:#e1f4fb;--burgundy:#a83258;--ice-blue:#60bfe3;--amber:#a76f1f;--green:#228358;--red:#c84250;--blue:#317da5;--shadow:0 18px 55px #1e536814}
-:root[data-accent="purple"],:root[data-accent="phoenix"],:root[data-accent="ember"],:root[data-accent="blue"],:root[data-accent="green"]{--accent:#8d294c;--accent-strong:#a83258;--accent-soft:#38202b}
-:root[data-theme="light"][data-accent="purple"],:root[data-theme="light"][data-accent="phoenix"],:root[data-theme="light"][data-accent="ember"],:root[data-theme="light"][data-accent="blue"],:root[data-theme="light"][data-accent="green"]{--accent:#8d294c;--accent-strong:#a83258;--accent-soft:#f5e8ed}
 body{background:var(--bg)}
 .topbar{height:74px;padding:0 30px;background:var(--surface);border-color:var(--border)}
 .brand{min-width:215px;letter-spacing:.7px}
@@ -519,7 +517,6 @@ body{background:var(--bg)}
   --shadow:0 20px 60px #05030dcc;
   --ice-blue:#9c7cff;
 }
-:root[data-theme="dark"][data-accent="blue"],:root[data-theme="dark"][data-accent="green"]{--accent:#9c7cff;--accent-strong:#7357df;--accent-soft:#32264f}
 :root[data-theme="dark"] body{background-color:var(--bg)}
 :root[data-theme="dark"] body::before{
   content:"";
@@ -1065,4 +1062,58 @@ body{
 }
 .toast-success svg{
   color:var(--green);
+}
+
+:root{
+  --palette-velvet:#a33252;
+  --palette-cosmic:#496dc3;
+  --palette-sky:#218f9b;
+  --palette-celestial:#795dbd;
+  --palette-gradient:linear-gradient(115deg,var(--palette-velvet),var(--palette-cosmic) 38%,var(--palette-sky) 68%,var(--palette-celestial));
+}
+:root[data-theme="light"]{
+  --palette-velvet:#a33252;
+  --palette-cosmic:#496dc3;
+  --palette-sky:#218f9b;
+  --palette-celestial:#795dbd;
+}
+:root[data-theme="dark"]{
+  --palette-velvet:#e06a83;
+  --palette-cosmic:#7c9bff;
+  --palette-sky:#53d4c0;
+  --palette-celestial:#b19aff;
+  --palette-gradient:linear-gradient(115deg,#c74367,#567ce2 38%,#28a99b 68%,#8d6ae0);
+}
+:root[data-theme="light"] body{
+  background-image:
+    radial-gradient(ellipse at 4% 0%,color-mix(in srgb,var(--palette-sky) 8%,transparent),transparent 38%),
+    radial-gradient(ellipse at 96% 12%,color-mix(in srgb,var(--palette-celestial) 7%,transparent),transparent 34%),
+    linear-gradient(135deg,#f1f8fb,#f8f7fc 58%,#fbf5f6);
+  background-attachment:fixed;
+}
+:root[data-theme="dark"] body::before{
+  background:
+    radial-gradient(circle at 16% 18%,color-mix(in srgb,var(--palette-velvet) 80%,transparent) 0 1px,transparent 2px),
+    radial-gradient(circle at 68% 28%,color-mix(in srgb,var(--palette-cosmic) 85%,white) 0 1px,transparent 2px),
+    radial-gradient(circle at 82% 76%,color-mix(in srgb,var(--palette-sky) 82%,transparent) 0 1px,transparent 2px),
+    radial-gradient(circle at 36% 66%,color-mix(in srgb,var(--palette-celestial) 85%,white) 0 1px,transparent 2px),
+    radial-gradient(circle at 54% 46%,#ffffffa6 0 1px,transparent 2px),
+    linear-gradient(135deg,#090716 0%,#17102c 55%,#25184a 100%);
+  background-size:170px 170px,230px 230px,210px 210px,250px 250px,190px 190px,100% 100%;
+}
+:root .create-button,:root .nav-item.active{
+  background:var(--palette-gradient);
+  border-color:transparent;
+}
+:root .create-button:hover{
+  filter:saturate(1.12) brightness(1.06);
+}
+:root .brand-symbol{
+  background:linear-gradient(140deg,
+    color-mix(in srgb,var(--palette-velvet) 22%,var(--surface)),
+    color-mix(in srgb,var(--palette-cosmic) 25%,var(--surface)) 36%,
+    color-mix(in srgb,var(--palette-sky) 22%,var(--surface)) 68%,
+    color-mix(in srgb,var(--palette-celestial) 25%,var(--surface)));
+  border-color:color-mix(in srgb,var(--palette-celestial) 55%,var(--border));
+  color:var(--palette-celestial);
 }
