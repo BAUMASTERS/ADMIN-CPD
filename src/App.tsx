@@ -4,7 +4,7 @@ import {
   Database, FileText, FolderOpen, LockKeyhole, Menu, Moon,
   MoreHorizontal, Package, Pencil, Plus, Search, Sun, Trash2,
   Users, X, Check, Bell, Library, Clock3, Image, LayoutDashboard,
-  CircleHelp, ExternalLink, ShieldCheck, RefreshCw, HardDrive
+  CircleHelp, ExternalLink, ShieldCheck, RefreshCw, HardDrive, LoaderCircle, AlertCircle
 } from "lucide-react";
 import { listRecords, uploadRecordDrafts } from "./services/records";
 import {
@@ -441,6 +441,11 @@ export default function App() {
   const [records, setRecords] = useState<RecordItem[]>([]);
   const [query, setQuery] = useState("");
   const [theme, setTheme] = useState<ThemeMode>(() => localStorage.getItem("force-shadow-theme-v2") === "dark" ? "dark" : "light");
+  const [accent, setAccent] = useState<"celestial" | "velvet" | "cosmic" | "sky">(() => {
+    const saved = localStorage.getItem("force-shadow-accent");
+    return saved === "velvet" || saved === "cosmic" || saved === "sky" ? saved : "celestial";
+  });
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem("fs-sidebar-collapsed") === "true");
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
@@ -459,6 +464,7 @@ export default function App() {
   const [uploadingDrafts, setUploadingDrafts] = useState(false);
   const [recordDrafts, setRecordDrafts] = useState<Record<string, RecordDraft>>({});
   const [toast, setToast] = useState("");
+  const [toastTone, setToastTone] = useState<"success" | "error">("success");
   const [hostGroup, setHostGroup] = useState("ECO ID");
   const [scheduleHostRecords, setScheduleHostRecords] = useState<{ eco: RecordItem[]; cpd: RecordItem[] }>({
     eco: [],
@@ -494,6 +500,11 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem("force-shadow-theme-v2", theme);
   }, [theme]);
+
+  useLayoutEffect(() => {
+    document.documentElement.dataset.accent = accent;
+    localStorage.setItem("force-shadow-accent", accent);
+  }, [accent]);
 
   useEffect(() => {
     localStorage.setItem("fs-sidebar-collapsed", String(sidebarCollapsed));
@@ -1093,10 +1104,13 @@ export default function App() {
     if (uploadingDrafts) return;
     if (!currentDivisionDrafts.length) {
       setToast("Chưa có thay đổi nào được lưu nháp để upload.");
+      setToastTone("error");
       return;
     }
 
     setUploadingDrafts(true);
+    setToast("Đang upload dữ liệu lên sheet...");
+    setToastTone("success");
     const mutations = currentDivisionDrafts.map(([key, draft]) => ({ key, ...draft }));
     try {
       const outcomes = await uploadRecordDrafts(mutations, division);
@@ -1121,11 +1135,14 @@ export default function App() {
           : "";
         const reloadError = refreshError ? ` Không tải lại được dữ liệu: ${refreshError}` : "";
         setToast(`Đã upload ${uploadedKeys.length}/${mutations.length}.${uploadError}${reloadError}`);
+        setToastTone(failedOutcomes.length || refreshError ? "error" : "success");
       } else {
         setToast(`Đã upload ${uploadedKeys.length} thay đổi lên dữ liệu.`);
+        setToastTone("success");
       }
     } catch (error) {
       setToast(error instanceof Error ? `Upload thất bại: ${error.message}` : "Upload dữ liệu thất bại.");
+      setToastTone("error");
     } finally {
       setUploadingDrafts(false);
     }
@@ -1397,6 +1414,17 @@ export default function App() {
           <button className="icon-button" aria-label="Thông báo"><Bell size={19}/></button>
           {isDataModule && canCreate && <button className="create-button" onClick={openCreate} aria-label={`Tạo ${config.singular}`} title={`Tạo ${config.singular}`}><Plus size={17}/><span>Tạo {config.singular}</span></button>}
           <button className="icon-button theme-toggle" onClick={() => setTheme(current => current === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"} title={theme === "dark" ? "Giao diện sáng" : "Giao diện tối"}>{theme === "dark" ? <Sun size={19}/> : <Moon size={19}/>}</button>
+          <div className="palette-picker">
+            <button className="palette-trigger" onClick={() => setPaletteOpen(current => !current)} aria-label="Chọn màu giao diện" aria-expanded={paletteOpen}><span className="palette-trigger-gradient"/></button>
+            {paletteOpen && <div className="palette-menu" role="menu">
+              {([
+                ["velvet", "Velvet Red", "#d72f58"],
+                ["cosmic", "Cosmic Blue", "#4d7cff"],
+                ["sky", "Sky Teal", "#2fbca8"],
+                ["celestial", "Celestial Purple", "#9c7cff"]
+              ] as const).map(([key, label, color]) => <button key={key} className={accent === key ? "selected" : ""} onClick={() => { setAccent(key); setPaletteOpen(false); }} role="menuitem"><span style={{ background: color }}/><b>{label}</b>{accent === key && <Check size={14}/>}</button>)}
+            </div>}
+          </div>
         </div>
       </header>
 
@@ -1447,7 +1475,7 @@ export default function App() {
               <h1>{screenTitle}</h1>
             </div>
             <div className="heading-actions">
-              {isDataModule && <button className="create-button" onClick={() => void uploadPendingDrafts()} disabled={uploadingDrafts || pendingDraftCount === 0}><Database size={16}/>{uploadingDrafts ? "Đang upload..." : `Upload data${pendingDraftCount ? ` · ${pendingDraftCount}` : ""}`}</button>}
+              {isDataModule && <button className={`create-button upload-data-button ${uploadingDrafts ? "is-uploading" : ""}`} onClick={() => void uploadPendingDrafts()} disabled={uploadingDrafts || pendingDraftCount === 0}>{uploadingDrafts ? <LoaderCircle className="upload-spinner" size={16}/> : <Database size={16}/>}<span>{uploadingDrafts ? "Đang upload..." : `Upload data${pendingDraftCount ? ` · ${pendingDraftCount}` : ""}`}</span></button>}
               {isDataModule && <button className="outline-button data-refresh-button" onClick={() => void refreshModuleData()} aria-label="Tải lại dữ liệu mới nhất" title="Tải lại dữ liệu mới nhất"><RefreshCw size={15}/><span>Tải lại</span></button>}
               {isDataModule && canCreate && <button className="create-button desktop-create" onClick={openCreate}><Plus size={17}/> Tạo {config.singular}</button>}
               {screen === "library" && canManageLibrary && <button className="create-button desktop-create" onClick={() => { setEditingLibraryId(undefined); setLibraryDraft({ name: "", description: "", url: "" }); setLibraryModal(true); }}><Plus size={17}/> Thêm sheet</button>}
@@ -1589,14 +1617,14 @@ export default function App() {
                   </div>
                 </div>
                 <div className="desktop-table-wrap"><table className="data-table">
-                  <thead><tr>{config.columns.map(column => <th key={column.key}>{column.label}</th>)}<th>Thao tác</th></tr></thead>
+                  <thead><tr>{config.columns.map(column => <th key={column.key}>{column.label}</th>)}{module !== "titles" && <th>Thao tác</th>}</tr></thead>
                   <tbody>{filtered.map(record => <tr key={record.id}>
                     {config.columns.map(column => {
                       if (column.key === "flags") return <td key={column.key}><div className="title-flag-toggles">{TITLE_FLAG_FIELDS.map(([field, label]) => <button type="button" key={field} className={`title-flag-toggle ${({...record.values, ...recordDrafts[recordDraftKey(division, "titles", record)]?.values})[field] === "1" ? "active" : ""}`} aria-pressed={({...record.values, ...recordDrafts[recordDraftKey(division, "titles", record)]?.values})[field] === "1"} onClick={() => toggleTitleFlag(record, field)}>{label}</button>)}</div></td>;
                       if (module === "titles" && column.key === "title") return <td key={column.key}><textarea className="inline-title-input" aria-label={`Sửa title ${record.values.brand || ""}`} value={({...record.values, ...recordDrafts[recordDraftKey(division, "titles", record)]?.values}).title || ""} onChange={event => updateTitleText(record, event.target.value)}/></td>;
                       return <td key={column.key}><span className={["brand", "title", "name", "hostCode"].includes(column.key) ? "cell-strong" : ""}>{getDisplayValue(module, record, column.key)}</span></td>;
                     })}
-                    <td><div className="row-actions">{module !== "titles" && <button onClick={() => openEdit(record)} aria-label="Sửa"><Pencil size={16}/></button>}{canDelete && <button onClick={() => handleDelete(record)} aria-label="Xóa"><Trash2 size={16}/></button>}</div></td>
+                    {module !== "titles" && <td><div className="row-actions"><button onClick={() => openEdit(record)} aria-label="Sửa"><Pencil size={16}/></button>{canDelete && <button onClick={() => handleDelete(record)} aria-label="Xóa"><Trash2 size={16}/></button>}</div></td>}
                   </tr>)}</tbody>
                 </table>{!filtered.length && <div className="empty-state"><Database size={25}/><b>Không có dữ liệu</b><span>{canCreate ? "Thử từ khóa khác hoặc tạo mã host mới." : "Thử thay đổi từ khóa tìm kiếm."}</span></div>}</div>
                 <div className="mobile-record-list">{filtered.map(record => <article className="record-card" key={record.id}>
@@ -1760,7 +1788,7 @@ export default function App() {
         <div className="form-footer"><button type="button" className="outline-button" onClick={() => setAccountModal(false)}>Hủy</button><button className="create-button"><Check size={16}/> Lưu</button></div>
       </form></div>}
 
-      {toast && <div className="toast"><Check size={16}/>{toast}</div>}
+      {toast && <div className={`toast toast-${toastTone}`} role={toastTone === "error" ? "alert" : "status"}>{toastTone === "error" ? <AlertCircle size={16}/> : uploadingDrafts ? <LoaderCircle className="upload-spinner" size={16}/> : <Check size={16}/>}<span>{toast}</span></div>}
     </div>
   );
 }
