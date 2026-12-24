@@ -452,6 +452,16 @@ export default function App() {
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState("");
   const [loginPending, setLoginPending] = useState(false);
+  const [loginGreeting] = useState(() => {
+    const greetings = [
+      "Chúc bạn một ngày thuận lợi!",
+      "Chào bạn, sẵn sàng bắt đầu nhé!",
+      "Chúc bạn làm việc thật hiệu quả!",
+      "Mong bạn có một ngày nhiều niềm vui!",
+      "Khởi lên! Khởi lên!"
+    ];
+    return greetings[Math.floor(Math.random() * greetings.length)] || greetings[0];
+  });
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<RecordItem | undefined>();
   const [formValues, setFormValues] = useState<Record<string, string>>({});
@@ -1377,8 +1387,8 @@ export default function App() {
       <main className="auth-page">
         <form className="auth-card" onSubmit={handleLogin}>
           <section className="auth-showcase">
-            <div className="auth-brand"><span className="brand-symbol"><b>FS</b></span><span>FORCE SHADOW<small>OPERATIONS WORKSPACE</small></span></div>
-            <div className="auth-showcase-copy"><span className="auth-overline">OPERATIONS WORKSPACE</span><h2>Chào mừng<br/>trở lại.</h2></div>
+            <div className="auth-brand"><span className="brand-symbol"><b>FS</b></span><span>FORCE SHADOW</span></div>
+            <div className="auth-showcase-copy"><h2>{loginGreeting}</h2></div>
             <div className="auth-showcase-footer">CPD <i/> P&amp;G</div>
           </section>
           <section className="auth-form-panel">
