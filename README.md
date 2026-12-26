@@ -1,69 +1,158 @@
-# Force Shadow · Operations
+# Force Shadow Admin CPD
 
-Frontend React/Vite là giao diện quản trị; Apps Script chỉ chứa backend. Khi chưa bật cấu hình API, frontend dùng mock data; khi bật, đăng nhập, đọc và sửa dữ liệu sẽ đi qua Vercel API proxy tới Apps Script.
+Ứng dụng quản trị CPD/P&G dùng React, TypeScript và Vite. Giao diện web được build thành static files; API serverless trên Vercel chuyển tiếp request tới Google Apps Script. Nếu không bật API, ứng dụng chạy bằng dữ liệu demo.
 
-## Deploy frontend lên Vercel
+## 1. Yêu cầu
 
-- Đặt Root Directory là `ADMIN-CPD` nếu repository chứa dự án trong thư mục con.
-- Build command: `npm run build`; Output Directory: `dist`.
-- `node_modules` và thư mục build được loại khỏi source/deployment; để Vercel cài dependencies trên Linux thay vì dùng binary đã tạo trên Windows.
-- Nếu deploy cũ vẫn báo `tsc: Permission denied`, redeploy một lần với **Clear build cache**.
-- Proxy mặc định dùng deployment `https://script.google.com/macros/s/AKfycbyFS2IlnCB7BPxGmEiQHE5XiK93uWOBoSrP8RaWUxqcg3UTOdSpYpe0S29NCP62uslS/exec`; có thể ghi đè bằng biến `APPS_SCRIPT_WEB_APP_URL`. Frontend cần `VITE_API_BASE_URL=/api/apps-script`.
-- Nếu `APPS_SCRIPT_WEB_APP_URL` đã tồn tại trên Vercel, cập nhật biến đó sang URL deployment mới rồi redeploy. Proxy ngoài Google không thể gửi Google session cookie; deployment cần cho phép truy cập từ Vercel (thường là **Anyone**, nếu chính sách Workspace cho phép). Các thao tác dữ liệu vẫn bắt buộc đăng nhập admin riêng của backend.
+- Node.js 20 LTS (Vite 6 hỗ trợ Node 18.x, 20.x hoặc từ 22.0 trở lên).
+- npm đi kèm Node.js.
+- Quyền đọc repository và, nếu triển khai backend, quyền chỉnh sửa Google Apps Script cùng các Google Sheets liên quan.
 
-## Giao diện quản trị
+Luôn chạy lệnh tại thư mục chứa `package.json` này (`ADMIN-CPD/`).
 
-- Dashboard là màn hình vận hành trong ngày: tổng số phiên, số phiên đang live và số phiên đã kết thúc theo giờ hiện tại; ngày được làm nổi bật. Có lối tắt tới các phân hệ trong menu. Tracking không còn hiển thị trong Tổng quan.
-- Bản desktop có sidebar bấm để thu gọn/mở rộng; division CPD/P&G chọn được ngay từ workspace switcher.
-- Bản mobile ưu tiên thao tác nhanh một tay; lịch ngày có lựa chọn host và nút KEEP trực tiếp trên từng phiên, loại lịch gộp hiển thị cạnh tên brand, cùng nút cuộn nhanh lên đầu trang.
-- Mặc định dùng giao diện sáng; chế độ tối vẫn có thể bật thủ công. Bản làm mới giữ nguyên màu nhấn chủ đạo hiện hành.
-- Chọn division CPD/P&G; dữ liệu mẫu tách biệt theo division.
-- Lịch chỉ có chế độ ngày. CPD đọc trực tiếp các sheet tháng có tên `T{tháng}.{năm}` (ví dụ `T12.2026`, `T1.2027`); P&G tiếp tục dùng nguồn lịch hiện có. Tab `WEB_DATA` không được đọc hoặc ghi. Khi sửa lịch CPD, A:N chỉ hiển thị và backend chỉ cập nhật O:T. Trên lịch, host có thể chọn trực tiếp tại từng phiên; loại lịch hiện cạnh brand, gộp type trùng và phân cách type khác bằng dấu phẩy. HOST ở cột O chỉ nhận mã từ `ECO ID`; với PIC BAS chỉ cho chọn khi DUO/OP có token DUO, F3 hoặc F4. HOST ECO chỉ dùng khi PIC là ECO. Với PIC BAS, chỉ bật `DUO HOST` khi DUO/OP có DUO; có thể để trống, chọn một hoặc tối đa hai host (cách nhau bằng `|`). Trạng thái chỉ để trống hoặc `cancel`. Phòng CPD gồm CPD LED, BAU PREMIUM, LED 70, LED 70BVC, LED 130BVC, BAU, LED 110 T1 và LED 50 T1. Các khung được nhóm theo cùng ngày, sàn và brand; `ISKEEP=1` chỉ đánh dấu trạng thái giữ phiên, không làm gộp bản ghi. Bộ lọc CPD chỉ gồm 3CE, MNY, GAR, OAP và DR.G.
-- Mọi thay đổi trong các phân hệ Lịch, Background, Title, Mã host và Quản lý thiết bị đều được lưu nháp trên giao diện. Nút `Upload data` gửi các thay đổi của division hiện tại bằng một request; backend trả kết quả riêng từng thay đổi và giữ lại nháp thất bại để sửa/thử lại. Xóa mã host/thiết bị cũng chỉ được áp dụng khi upload. Dữ liệu vận hành được cache trong sessionStorage tối đa 24 giờ, chỉ tải mới khi cache hết hạn, upload thay đổi hoặc người dùng bấm nút tải lại; các danh sách quản trị khác giữ cache 5 phút. Dữ liệu demo không chờ giả lập khi đọc.
-- Sau đăng nhập, dashboard chỉ tải lịch cần cho số liệu trong ngày; từng module được tải khi mở lần đầu thay vì chặn giao diện bằng việc đọc mọi tab. Dữ liệu vận hành được cache tối đa 24 giờ trong `sessionStorage` theo tài khoản/division để hiển thị tức thì ở lần mở lại và chuyển module nhanh; thao tác ghi làm mới cache. Có thể bấm biểu tượng tải lại trên đầu module để lấy dữ liệu mới nhất từ Apps Script.
-- Thư viện sheet được lưu trong tab `LIBRARY` của workbook CPD. Chỉ superadmin được thêm/sửa/xóa; admin CPD/P&G chỉ xem các mục thuộc division của mình. Mục library có thể lưu liên kết Google Sheet thật.
-- Các thao tác thay đổi dữ liệu quan trọng được ghi vào tab `AUDIT_LOG`.
-- Background và Title có bộ lọc brand/sàn. Background chỉ sửa record hiện có; nút Background mở thẳng thư mục Drive `1V6Tf1TBKbll-lC8oE2ynatlP4PAX2QLd`, không upload tự động.
-- Title và Background không hiển thị thẻ tổng số/trạng thái không hữu ích; danh sách giữ bộ lọc và nội dung thao tác chính. Sheet `TITLE` có hàng tiêu đề ở dòng 1 nên dữ liệu bắt đầu từ dòng 2.
-- Title chỉ sửa title và các tùy chọn ghép trên record có sẵn; không tạo/xóa, không sửa sàn/thương hiệu. Các tùy chọn ghép mã host/giờ/ngày có thể bật tắt trực tiếp trong danh sách; thay đổi vẫn phải Upload data. TTS được kiểm tra tối đa 32 ký tự sau khi ghép `[mã host]_[hh]_[dd/mm]_title`, dùng mã host dài nhất hiện có. Shopee chặn các cụm cụ thể được liệt kê trong giao diện; nội dung nhạy cảm, hàng cấm, bản quyền và thông tin sai lệch vẫn cần kiểm tra thủ công.
-- Mã host có lựa chọn ECO/BAS và CRUD dữ liệu mẫu; thêm/sửa/xóa đều được đưa vào danh sách nháp trước khi upload.
-- Quản lý thiết bị dùng chung cho CPD và P&G. Tab `THIET_BI` trong workbook `1h2Np6UVDI6RmjBtJyZByi8gaDapV9g-RtNvElzpDc4U` có các cột Division, Tên thiết bị, Loại, Hãng/Model và Số lượng. Tab `THONG_SO` được tạo để trống, chờ chốt cấu trúc trường.
-- Thư viện có xem theo division; quyền thêm/sửa/xóa chỉ mô phỏng role Superadmin trong giao diện.
-- Superadmin có thể thêm, sửa, khóa/mở và xóa tài khoản trong LIST. Admin CPD/P&G chỉ xem được hồ sơ của mình và chỉ đổi mật khẩu/avatar.
-- Livestream Checking và Warning Checking được hiển thị là tính năng sắp phát triển.
+## 2. Cài đặt, chạy và build
 
-Khi Vercel chưa cấu hình `VITE_API_BASE_URL`, các nhãn “demo” hoặc “mô phỏng” có nghĩa thao tác chưa được lưu vào Google Sheets/Drive và vai trò chưa được xác thực.
+```bash
+npm ci
+npm run dev
+```
 
-Spreadsheet `1Wqkll2nltkSJ593bgmDKbWgwXcS59nzzsdR7cqY3h8E` là nguồn dữ liệu CPD. Backend chỉ nhận diện các sheet lịch tháng theo mẫu `T{tháng}.{năm}` và đọc trực tiếp các cột A:T; tab `WEB_DATA` không được truy cập. Khi lưu lịch CPD, chỉ các cột O:T được phép ghi và dữ liệu A:N được kiểm tra để ngăn sửa đồng thời. Title, Background và mã host đọc từ các tab tương ứng. Lịch P&G và tài khoản admin dùng chung workbook `1h2Np6UVDI6RmjBtJyZByi8gaDapV9g-RtNvElzpDc4U`; lịch đọc sheet `LỊCH SẮP TỚI`, tài khoản đọc sheet `LIST`.
+Mở URL Vite in ra trong terminal (thường là `http://localhost:5173`). Khi không cấu hình biến `VITE_API_BASE_URL`, ứng dụng chạy ở chế độ demo; dữ liệu demo chỉ nằm trong bộ nhớ trình duyệt và không được ghi vào Google Sheets.
 
-Thiết bị CPD/P&G dùng tab `THIET_BI` trong workbook trên, phân biệt bản ghi bằng cột Division. Khi gọi API Quản lý thiết bị lần đầu, backend tạo tab `THIET_BI` (nếu chưa có) với tiêu đề đã thống nhất và tạo tab `THONG_SO` trống nếu tab chưa tồn tại. Nếu tab `THIET_BI` đã có nội dung nhưng tiêu đề không khớp, backend dừng với lỗi rõ ràng thay vì ghi đè.
+Tạo bản production:
 
-## Apps Script
+```bash
+npm run build
+```
 
-Thêm cả bốn file Apps Script (`code.gs`, `auth.gs`, `records.gs`, `tracking.gs`) vào cùng một Apps Script project. `code.gs` giữ cấu hình chung và điểm vào API; xác thực, CRUD sheet và tracking được tách riêng để dễ bảo trì. Project không phục vụ giao diện HTML. Khi đồng bộ phiên bản này, thay nội dung các file tương ứng trong Apps Script và xóa khai báo `ADMIN_SPREADSHEET_ID` cũ nếu còn sót; workbook CPD hiện dùng tên cấu hình duy nhất `FORCE_SHADOW_ADMIN_SPREADSHEET_ID`.
+Build thực hiện `tsc -b` trước, sau đó chạy `vite build`. Build thành công khi lệnh kết thúc với mã `0`; file triển khai được tạo trong `dist/`.
 
-Không cần Script Properties riêng cho đăng nhập. Tài khoản lấy từ workbook `1h2Np6UVDI6RmjBtJyZByi8gaDapV9g-RtNvElzpDc4U`, sheet `LIST`: cột B `userid`, C `password`, D `name`, E `role`, F `avatar`; cột G `active` là tùy chọn để khóa/mở tài khoản (ô trống được xem là đang hoạt động). Role hợp lệ là `superadmin`, `admincpd` (CPD), và `adminpng` (P&G). Superadmin có thể thêm, sửa, khóa/mở và xóa tài khoản trực tiếp từ giao diện. User thường chỉ nhận hồ sơ của chính mình từ API và chỉ có thể cập nhật mật khẩu/avatar.
+Xem thử bản production trên máy:
 
-**Lưu ý:** theo yêu cầu, mật khẩu được lưu dạng văn bản trong LIST!C. Bất kỳ ai có quyền xem spreadsheet đều có thể đọc chúng; chỉ cấp quyền xem sheet cho người được phép quản lý tài khoản và không dùng lại các mật khẩu quan trọng khác. Backend chỉ đọc mật khẩu để xác thực, không trả giá trị này trong API. Cột C được ghi dưới dạng text khi đổi mật khẩu để giữ nguyên ký tự như số 0 ở đầu. Tab `ADMIN_USERS` hoặc các Script Properties của cơ chế đăng nhập cũ không còn được sử dụng; nếu còn dữ liệu cũ, chúng không được tự động xóa.
+```bash
+npm run preview
+```
 
-Các hàm Apps Script hiện thực xác thực và thao tác spreadsheet ở backend. `doPost` cung cấp JSON actions có allowlist; `doGet` là health check. Frontend gọi `/api/apps-script`; Vercel proxy chuyển tiếp request tới URL deployment được cấu hình trong `APPS_SCRIPT_WEB_APP_URL`, tránh gọi Apps Script trực tiếp từ browser/CORS. Không có giao diện admin được phục vụ từ Apps Script.
+Các lệnh dự án hiện có: `npm run dev`, `npm run build`, `npm run preview`. Chưa có script test riêng.
 
-Backend giới hạn thử mật khẩu sai theo tài khoản và phiên token tối đa 6 giờ. Backend kiểm tra quyền division cho từng request. Sau khi cập nhật bất kỳ file `.gs` nào, đồng bộ file đó vào Apps Script project và deploy phiên bản Web app mới.
+## 3. Deploy frontend lên Vercel
 
-## Quyền dữ liệu
+1. Import repository vào Vercel.
+2. Đặt **Root Directory** là `ADMIN-CPD` nếu repository chứa dự án trong thư mục con. Root phải là thư mục có `package.json`, `package-lock.json`, `index.html` và `api/`.
+3. Chọn framework **Vite** hoặc để Vercel tự nhận diện.
+4. Dùng các thiết lập build:
+   - Install command: `npm ci`
+   - Build command: `npm run build`
+   - Output directory: `dist`
+5. Thêm Environment Variables theo mục [Bật backend thật](#4-bật-backend-thật).
+6. Deploy và kiểm tra trang web cùng API health check.
 
-- Lịch CPD đọc từ các sheet tháng `T{tháng}.{năm}`; `WEB_DATA` bất khả xâm phạm và không được đọc/ghi. Không thể tạo hoặc xóa lịch; cột A:N chỉ hiển thị. Backend chỉ cho phép cập nhật cột O:T: HOST, DUO HOST, HOST ECO, ROOM, STATUS và KEEP. Thay đổi lịch được lưu nháp; nút `Upload data` gửi batch cùng các thay đổi của module khác trong một request. HOST ở cột O chỉ nhận mã trong `ECO ID`, không lấy mã BAS từ `CPD ID`; PIC BAS chỉ được chọn HOST nếu DUO/OP chứa DUO, F3 hoặc F4. Với PIC BAS, chỉ được bật DUO HOST khi DUO/OP có DUO; số host được chọn là 0, 1 hoặc tối đa 2, phân cách bằng dấu `|`. HOST ECO chỉ sửa khi PIC là ECO. ROOM dùng các lựa chọn CPD đã cấu hình; STATUS chỉ để trống hoặc `cancel`. Lịch P&G tiếp tục đọc từ sheet lịch hiện có. Các khung được nhóm theo ngày/sàn/brand nhưng vẫn là những bản ghi riêng.
-- Background: chỉ sửa record hiện có; không thể thêm/xóa record riêng. Thay đổi được đưa vào nháp trước khi upload.
-- Title: chỉ sửa title và các tùy chọn ghép trên record có sẵn; không thể thêm hoặc xóa. Sàn và thương hiệu được giữ nguyên. Thay đổi được đưa vào nháp trước khi upload.
-- Host: có thể tạo, sửa, xóa. ECO dùng sheet `ECO ID` cột C:D; BAS dùng sheet `CPD ID` cột B:C.
-- API dữ liệu yêu cầu session token hợp lệ; API CRUD tài khoản chỉ dành cho superadmin. User thường chỉ được gọi API hồ sơ cá nhân để đổi mật khẩu/avatar của chính mình.
-- Role `admincpd` chỉ được truy cập CPD; `adminpng` chỉ division P&G; Superadmin được truy cập cả hai.
-- Backend kiểm tra quyền division cho từng request; không truyền division thì từ chối.
+`api/apps-script.js` được Vercel triển khai thành serverless function; không chạy function này bằng Vite static preview. Không cần commit `node_modules/`, `dist/`, `.vercel/` hoặc file môi trường. Các thư mục này đã được loại trừ trong `.gitignore`/`.vercelignore`.
 
-## Giới hạn hiện tại
+Sau khi thay đổi dependency, cập nhật `package-lock.json` bằng npm và commit cả `package.json` lẫn lock file. Nếu Vercel báo lỗi quyền chạy `tsc` sau khi cài dependency trên Windows, redeploy với **Clear build cache** để Vercel cài lại dependency trên Linux.
 
-- Drive mở thư mục được cấu hình sẵn; chưa có Google Drive Picker hoặc thao tác tải/quản lý file trực tiếp trong web.
-- Danh sách từ cấm Shopee hiện chỉ bao gồm các cụm cụ thể user đã cung cấp; các nhóm nội dung rộng hơn cần kiểm tra thủ công.
-- Khởi tạo brand đồng bộ record giữa các sheet và mở link sheet thật.
-- Nghiệp vụ Livestream Checking và Warning Checking.
-- Cần triển khai và kiểm thử quyền truy cập với spreadsheet thực tế trước production.
+## 4. Bật backend thật
+
+### Biến môi trường
+
+Frontend chỉ bật đăng nhập/backend khi `VITE_API_BASE_URL` không rỗng:
+
+| Biến | Nơi đặt | Giá trị |
+| --- | --- | --- |
+| `VITE_API_BASE_URL` | Vercel Environment Variables (build-time) | `/api/apps-script` |
+| `APPS_SCRIPT_WEB_APP_URL` | Vercel Environment Variables (server runtime) | Chỉ cần đặt khi muốn ghi đè URL mặc định trong `api/apps-script.js`; URL phải kết thúc bằng `/exec`. |
+
+Đặt biến ở các môi trường cần dùng (Production/Preview/Development), sau đó redeploy để frontend nhận cấu hình build-time. Không đặt token hoặc mật khẩu trong biến `VITE_*`; các biến này được nhúng vào frontend.
+
+Có thể xem ví dụ trong `.env.example`. Không dùng cấu hình chỉ frontend cho local `npm run dev` để kiểm tra backend: Vite dev server không chạy `api/apps-script.js`. Muốn thử tích hợp backend cục bộ cần chạy ứng dụng qua Vercel CLI (`vercel dev`) và cấu hình hai biến môi trường tương ứng.
+
+### Apps Script
+
+1. Tạo/mở Apps Script project có quyền truy cập các workbook cần dùng.
+2. Thêm nội dung của cả bốn file trong `appscript/` vào cùng project:
+   - `code.gs`: cấu hình, `doGet`/`doPost`, dispatch API và audit log.
+   - `auth.gs`: đăng nhập, session và quản trị tài khoản.
+   - `records.gs`: lịch, title, background, host, thiết bị và thư viện.
+   - `tracking.gs`: dữ liệu tracking.
+3. Lưu project và cấp quyền Google khi được yêu cầu.
+4. Chọn **Deploy → New deployment → Web app**:
+   - **Execute as**: tài khoản sở hữu/quản lý các workbook.
+   - **Who has access**: endpoint cần truy cập được từ Vercel. Proxy không chuyển tiếp cookie đăng nhập Google; thông thường phải chọn `Anyone` nếu chính sách Google Workspace cho phép.
+5. Copy URL `/exec` vào `APPS_SCRIPT_WEB_APP_URL` trên Vercel nếu URL khác với URL mặc định trong `api/apps-script.js`, rồi redeploy.
+6. Sau mỗi lần sửa `.gs`, cập nhật file tương ứng trong Apps Script và deploy **New version**.
+
+Web App được mở cho proxy truy cập không đồng nghĩa API bỏ xác thực: thao tác dữ liệu cần session token do backend cấp; backend kiểm tra quyền và division theo từng request. Hãy kiểm thử quyền với workbook thực tế trước khi dùng production.
+
+### Kiểm tra sau deploy
+
+- Mở `https://<domain>/api/apps-script` bằng trình duyệt. Health check thành công trả JSON có `success: true` và trạng thái `ready`.
+- Frontend phải hiện màn hình đăng nhập thay vì chế độ demo khi `VITE_API_BASE_URL=/api/apps-script`.
+- Thử đăng nhập bằng tài khoản hợp lệ trong sheet `LIST`, sau đó kiểm tra quyền CPD/P&G.
+- Nếu API trả lỗi đăng nhập Google/HTML, kiểm tra quyền truy cập deployment Apps Script. Nếu trả lỗi cấu hình URL, kiểm tra `APPS_SCRIPT_WEB_APP_URL` có đúng dạng URL Web App `/exec`.
+
+## 5. Cấu trúc dự án
+
+```text
+ADMIN-CPD/
+├── api/
+│   └── apps-script.js       # Vercel proxy tới Apps Script
+├── appscript/
+│   ├── code.gs
+│   ├── auth.gs
+│   ├── records.gs
+│   └── tracking.gs
+├── src/
+│   ├── App.tsx              # Giao diện, luồng điều hướng và thao tác
+│   ├── main.tsx             # Điểm khởi chạy React
+│   ├── styles.css           # Theme và responsive styles
+│   ├── types.ts             # Kiểu dữ liệu và cấu hình module
+│   └── services/
+│       ├── api.ts           # API client, session và cache
+│       └── records.ts       # Chọn backend thật hoặc dữ liệu demo
+├── index.html
+├── package.json
+├── package-lock.json
+├── tsconfig.json
+└── vite.config.ts
+```
+
+## 6. Các luồng và quy tắc dữ liệu chính
+
+- Modules hiện có: Lịch, Background, Title, Mã host và Quản lý thiết bị. Lịch CPD có giao diện theo ngày; các thay đổi được lưu nháp trên giao diện trước khi upload.
+- Nút `Upload data` gửi nháp của division hiện tại. Trong lúc gửi, giao diện bị khóa và hiển thị hộp tiến trình; kết quả thành công/thất bại xuất hiện ngay trong hộp đó. Nháp upload lỗi được giữ lại để thử lại.
+- Title chỉ sửa nội dung và các thành phần ghép của record sẵn có; không thêm/xóa hoặc đổi sàn/thương hiệu. Title được chỉnh trực tiếp trong danh sách. TTS có kiểm tra giới hạn 32 ký tự sau ghép; Shopee kiểm tra các cụm từ bị chặn trong giao diện.
+- Background chỉ cập nhật record có sẵn. Nút mở thư mục Drive; không tải file lên Drive tự động.
+- Dữ liệu vận hành được cache theo tài khoản/division trong `sessionStorage` tối đa 24 giờ. Các danh sách đọc khác dùng cache ngắn trong bộ nhớ. Có thể bấm `Tải lại` để yêu cầu dữ liệu mới.
+- Quyền `admincpd` chỉ truy cập CPD; `adminpng` chỉ truy cập P&G; `superadmin` có quyền cả hai và quản trị tài khoản/thư viện.
+- Dashboard và các module tải dữ liệu theo nhu cầu. Livestream Checking và Warning Checking hiện là mục giữ chỗ, chưa có nghiệp vụ.
+
+### Google Sheets đang được backend sử dụng
+
+Các spreadsheet ID được khai báo trong `appscript/code.gs`; kiểm tra các hằng số tại đó nếu đổi workbook.
+
+| Workbook | Nội dung |
+| --- | --- |
+| `1Wqkll2nltkSJ593bgmDKbWgwXcS59nzzsdR7cqY3h8E` | Nguồn dữ liệu CPD: lịch tháng `T{tháng}.{năm}`, Title, Background, ECO ID và CPD ID. |
+| `1h2Np6UVDI6RmjBtJyZByi8gaDapV9g-RtNvElzpDc4U` | Sheet tài khoản `LIST`, lịch P&G `LỊCH SẮP TỚI`, thiết bị `THIET_BI`, thư viện `LIBRARY` và `AUDIT_LOG`. |
+| `1bNco8_NAVBWDxeotX9AZrIrougKND7xhRLZhO9NFid8` | Tracking CPD. |
+| `1-c5kYP09R_uuxM_161N3P_oC2L0gOjyE8fOdL7uSf3w` | Tracking P&G. |
+
+Quy tắc quan trọng:
+
+- Lịch CPD đọc các sheet tháng theo tên `T{tháng}.{năm}`. `WEB_DATA` không được đọc hoặc ghi. Backend chỉ cập nhật các cột vận hành O:T; dữ liệu A:N được dùng để kiểm tra xung đột.
+- Tài khoản đọc từ `LIST`: B `userid`, C `password`, D `name`, E `role`, F `avatar`, G `active` (nếu trống được xem là đang hoạt động). Role hợp lệ: `superadmin`, `admincpd`, `adminpng`.
+- **Mật khẩu hiện được lưu dạng văn bản trong `LIST!C`.** Chỉ cấp quyền xem workbook cho người được phép quản lý tài khoản; không tái sử dụng mật khẩu quan trọng.
+- Backend tự tạo `THIET_BI`/`THONG_SO` hoặc `LIBRARY`/`AUDIT_LOG` khi cần. Nếu sheet thiết bị đã có nội dung nhưng header không đúng, backend dừng với lỗi thay vì ghi đè.
+
+## 7. Xử lý lỗi thường gặp
+
+| Triệu chứng | Cách kiểm tra |
+| --- | --- |
+| Build báo thiếu module | Dùng Node.js 20 LTS, đứng tại `ADMIN-CPD/`, chạy lại `npm ci`, sau đó `npm run build`. |
+| `tsc: Permission denied` trên Vercel | Xác nhận Root Directory đúng và lock file được commit; redeploy với **Clear build cache**. |
+| Ứng dụng vẫn ở chế độ demo sau deploy | Đặt `VITE_API_BASE_URL=/api/apps-script` trong Vercel và redeploy vì đây là biến build-time. |
+| `/api/apps-script` báo 404 | Kiểm tra Vercel Root Directory có chứa thư mục `api/` và deployment đã build lại. |
+| API trả HTML hoặc yêu cầu đăng nhập Google | Web App chưa cho proxy truy cập; kiểm tra **Who has access** và chính sách Workspace. |
+| API báo URL chưa hợp lệ/không kết nối | Kiểm tra `APPS_SCRIPT_WEB_APP_URL`, URL phải là Google Apps Script Web App `/exec`; xác nhận đã deploy phiên bản mới. |
+| Đăng nhập thất bại | Kiểm tra `LIST!B:G`, trạng thái tài khoản, role và quyền Apps Script với workbook. |
+| Không thấy thay đổi trên sheet sau khi sửa | Các thao tác trước tiên là nháp trên giao diện; bấm `Upload data` và đọc kết quả upload. |
