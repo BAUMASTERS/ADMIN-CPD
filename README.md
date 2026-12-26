@@ -122,7 +122,7 @@ ADMIN-CPD/
 - Nút `Upload data` gửi nháp của division hiện tại. Trong lúc gửi, giao diện bị khóa và hiển thị hộp tiến trình; kết quả thành công/thất bại xuất hiện ngay trong hộp đó. Nháp upload lỗi được giữ lại để thử lại.
 - Title chỉ sửa nội dung và các thành phần ghép của record sẵn có; không thêm/xóa hoặc đổi sàn/thương hiệu. Title được chỉnh trực tiếp trong danh sách. TTS có kiểm tra giới hạn 32 ký tự sau ghép; Shopee kiểm tra các cụm từ bị chặn trong giao diện.
 - Background chỉ cập nhật record có sẵn. Nút mở thư mục Drive; không tải file lên Drive tự động.
-- Dữ liệu vận hành được cache theo tài khoản/division trong `sessionStorage` tối đa 24 giờ. Các danh sách đọc khác dùng cache ngắn trong bộ nhớ. Có thể bấm `Tải lại` để yêu cầu dữ liệu mới.
+- Lịch được cache theo tài khoản/division trong `sessionStorage` tối đa 24 giờ để mở nhanh. Background, Title, Host và Thiết bị chỉ cache tối đa 5 phút; khi mở lại module sau thời gian này, ứng dụng tự tải dữ liệu mới. Đăng xuất chỉ giữ cache Lịch. Có thể bấm `Tải lại` để bỏ cache và yêu cầu dữ liệu mới ngay.
 - Quyền `admincpd` chỉ truy cập CPD; `adminpng` chỉ truy cập P&G; `superadmin` có quyền cả hai và quản trị tài khoản/thư viện.
 - Dashboard và các module tải dữ liệu theo nhu cầu. Livestream Checking và Warning Checking hiện là mục giữ chỗ, chưa có nghiệp vụ.
 

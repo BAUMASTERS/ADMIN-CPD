@@ -611,6 +611,7 @@ export default function App() {
       id: record.id || `${record.sourceId || "record"}:${record.rowNumber}`
       }));
       setDashboardSchedules(schedules);
+      setRecords(schedules);
       setDashboardLoading(false);
     } else {
       setDashboardLoading(true);
@@ -624,6 +625,7 @@ export default function App() {
             id: record.id || `${record.sourceId || "record"}:${record.rowNumber}`
           }));
           setDashboardSchedules(schedules);
+          setRecords(schedules);
           setDashboardLoading(false);
         }
       })

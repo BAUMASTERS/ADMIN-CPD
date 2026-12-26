@@ -61,8 +61,11 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim() || "";
 const SESSION_KEY = "force-shadow-session";
 const READ_CACHE_PREFIX = "force-shadow-read-cache:";
 const READ_CACHE_TTL_MS = 300_000;
-const OPERATIONAL_CACHE_TTL_MS = 86_400_000;
-const readCache = new Map<string, { expiresAt: number; value: unknown }>();
+const SCHEDULE_CACHE_TTL_MS = 86_400_000;
+const OPERATIONAL_RECORD_KEY_PATTERN = /^records:[^:]+:(?:CPD|P&G):(?:schedules|backgrounds|titles|hosts|equipment):/;
+const SCHEDULE_RECORD_KEY_PATTERN = /^records:[^:]+:(?:CPD|P&G):schedules:/;
+const SCHEDULE_STORAGE_KEY_PATTERN = /^force-shadow-read-cache:records:[^:]+:(?:CPD|P&G):schedules:/;
+const readCache = new Map<string, { createdAt: number; expiresAt: number; value: unknown }>();
 const inFlightReads = new Map<string, Promise<unknown>>();
 const inFlightBootstrap = new Map<string, Promise<AdminBootstrapData>>();
 
@@ -83,9 +86,9 @@ export function getAdminSession(): AdminSession | null {
   }
 }
 
-export function clearAdminSession(preserveOperationalCache = false) {
+export function clearAdminSession(preserveScheduleCache = false) {
   sessionStorage.removeItem(SESSION_KEY);
-  clearReadCache(preserveOperationalCache);
+  clearReadCache(preserveScheduleCache);
 }
 
 export async function checkBackendConnection() {
@@ -435,16 +438,24 @@ async function callBackend<T>(action: string, payload: Record<string, unknown>):
 
 export function peekReadCache<T>(key: string): T | undefined {
   const cached = readCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) return cached.value as T;
+  const now = Date.now();
+  if (cached && cached.expiresAt > now) return cached.value as T;
+  if (cached) readCache.delete(key);
   try {
     const saved = sessionStorage.getItem(`${READ_CACHE_PREFIX}${key}`);
     if (!saved) return undefined;
-    const parsed = JSON.parse(saved) as { expiresAt: number; value: unknown };
-    if (parsed.expiresAt <= Date.now()) {
+    const parsed = JSON.parse(saved) as { createdAt?: number; expiresAt: number; value: unknown };
+    const isOperationalRecord = OPERATIONAL_RECORD_KEY_PATTERN.test(key);
+    const createdAt = typeof parsed.createdAt === "number"
+      ? parsed.createdAt
+      : parsed.expiresAt - (isOperationalRecord ? SCHEDULE_CACHE_TTL_MS : READ_CACHE_TTL_MS);
+    const ttl = SCHEDULE_RECORD_KEY_PATTERN.test(key) ? SCHEDULE_CACHE_TTL_MS : READ_CACHE_TTL_MS;
+    const expiresAt = Math.min(parsed.expiresAt, createdAt + ttl);
+    if (expiresAt <= now) {
       sessionStorage.removeItem(`${READ_CACHE_PREFIX}${key}`);
       return undefined;
     }
-    readCache.set(key, parsed);
+    readCache.set(key, { createdAt, expiresAt, value: parsed.value });
     return parsed.value as T;
   } catch {
     return undefined;
@@ -452,10 +463,12 @@ export function peekReadCache<T>(key: string): T | undefined {
 }
 
 export function cacheReadValue<T>(key: string, value: T) {
-  const isOperationalRecord = /^records:[^:]+:(?:CPD|P&G):(?:schedules|backgrounds|titles|hosts|equipment):/.test(key);
+  const isOperationalRecord = OPERATIONAL_RECORD_KEY_PATTERN.test(key);
+  const createdAt = Date.now();
   const entry = {
     value,
-    expiresAt: Date.now() + (isOperationalRecord ? OPERATIONAL_CACHE_TTL_MS : READ_CACHE_TTL_MS)
+    createdAt,
+    expiresAt: createdAt + (SCHEDULE_RECORD_KEY_PATTERN.test(key) ? SCHEDULE_CACHE_TTL_MS : READ_CACHE_TTL_MS)
   };
   readCache.set(key, entry);
   if (!isOperationalRecord) return;
@@ -490,15 +503,14 @@ function readThroughCache<T>(key: string, load: () => Promise<T>, forceRefresh: 
   return request;
 }
 
-function clearReadCache(preserveOperationalCache = false) {
+function clearReadCache(preserveScheduleCache = false) {
   readCache.clear();
   inFlightReads.clear();
-  if (!preserveOperationalCache) inFlightBootstrap.clear();
+  inFlightBootstrap.clear();
   try {
     Object.keys(sessionStorage)
       .filter(key => key.startsWith(READ_CACHE_PREFIX))
-      .filter(key => !preserveOperationalCache ||
-        !/^force-shadow-read-cache:records:[^:]+:(?:CPD|P&G):(?:schedules|backgrounds|titles|hosts|equipment):/.test(key))
+      .filter(key => !preserveScheduleCache || !SCHEDULE_STORAGE_KEY_PATTERN.test(key))
       .forEach(key => sessionStorage.removeItem(key));
   } catch {
     // Session storage is optional for cache behavior.
