@@ -467,6 +467,8 @@ export default function App() {
   const [formValues, setFormValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [uploadingDrafts, setUploadingDrafts] = useState(false);
+  const [uploadStage, setUploadStage] = useState("");
+  const [uploadNotice, setUploadNotice] = useState(false);
   const [recordDrafts, setRecordDrafts] = useState<Record<string, RecordDraft>>({});
   const [toast, setToast] = useState("");
   const [toastTone, setToastTone] = useState<"success" | "error">("success");
@@ -679,9 +681,28 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(""), 3000);
+    const timer = window.setTimeout(() => {
+      setToast("");
+      setUploadNotice(false);
+    }, uploadNotice ? 6000 : 3000);
     return () => window.clearTimeout(timer);
-  }, [toast]);
+  }, [toast, uploadNotice]);
+
+  useEffect(() => {
+    if (!uploadingDrafts) return;
+    const blockKeyboardInput = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    window.addEventListener("keydown", blockKeyboardInput, true);
+    window.addEventListener("keypress", blockKeyboardInput, true);
+    window.addEventListener("keyup", blockKeyboardInput, true);
+    return () => {
+      window.removeEventListener("keydown", blockKeyboardInput, true);
+      window.removeEventListener("keypress", blockKeyboardInput, true);
+      window.removeEventListener("keyup", blockKeyboardInput, true);
+    };
+  }, [uploadingDrafts]);
 
   const currentDivisionDrafts = Object.entries(recordDrafts)
     .filter(([, draft]) => draft.division === division);
@@ -1109,9 +1130,9 @@ export default function App() {
     }
 
     setUploadingDrafts(true);
-    setToast("Đang upload dữ liệu lên sheet...");
-    setToastTone("success");
     const mutations = currentDivisionDrafts.map(([key, draft]) => ({ key, ...draft }));
+    setUploadStage(`Đang gửi ${mutations.length} thay đổi lên sheet`);
+    setToast("");
     try {
       const outcomes = await uploadRecordDrafts(mutations, division);
       const uploadedKeys = outcomes.filter(outcome => outcome.success).map(outcome => outcome.key);
@@ -1123,6 +1144,7 @@ export default function App() {
         return remaining;
       });
       if (uploadedKeys.length) {
+        setUploadStage("Đang xác nhận dữ liệu đã cập nhật");
         try {
           setRecords(await listRecords(module, division, hostGroup, true));
         } catch (error) {
@@ -1136,15 +1158,19 @@ export default function App() {
         const reloadError = refreshError ? ` Không tải lại được dữ liệu: ${refreshError}` : "";
         setToast(`Đã upload ${uploadedKeys.length}/${mutations.length}.${uploadError}${reloadError}`);
         setToastTone(failedOutcomes.length || refreshError ? "error" : "success");
+        setUploadNotice(true);
       } else {
         setToast(`Đã upload ${uploadedKeys.length} thay đổi lên dữ liệu.`);
         setToastTone("success");
+        setUploadNotice(true);
       }
     } catch (error) {
       setToast(error instanceof Error ? `Upload thất bại: ${error.message}` : "Upload dữ liệu thất bại.");
       setToastTone("error");
+      setUploadNotice(true);
     } finally {
       setUploadingDrafts(false);
+      setUploadStage("");
     }
   }
 
@@ -1469,7 +1495,7 @@ export default function App() {
               <h1>{screenTitle}</h1>
             </div>
             <div className="heading-actions">
-              {isDataModule && <button className={`create-button upload-data-button ${uploadingDrafts ? "is-uploading" : ""}`} onClick={() => void uploadPendingDrafts()} disabled={uploadingDrafts || pendingDraftCount === 0}>{uploadingDrafts ? <LoaderCircle className="upload-spinner" size={16}/> : <Database size={16}/>}<span>{uploadingDrafts ? "Đang upload..." : `Upload data${pendingDraftCount ? ` · ${pendingDraftCount}` : ""}`}</span></button>}
+              {isDataModule && <button className={`create-button upload-data-button ${uploadingDrafts ? "is-uploading" : ""}`} onClick={() => void uploadPendingDrafts()} disabled={uploadingDrafts || pendingDraftCount === 0}>{uploadingDrafts ? <LoaderCircle className="upload-spinner" size={16}/> : <Database size={16}/>}<span>{uploadingDrafts ? uploadStage || "Đang upload..." : `Upload data${pendingDraftCount ? ` · ${pendingDraftCount}` : ""}`}</span>{uploadingDrafts && <span className="upload-button-progress" aria-hidden="true"><i/></span>}</button>}
               {isDataModule && <button className="outline-button data-refresh-button" onClick={() => void refreshModuleData()} aria-label="Tải lại dữ liệu mới nhất" title="Tải lại dữ liệu mới nhất"><RefreshCw size={15}/><span>Tải lại</span></button>}
               {isDataModule && canCreate && <button className="create-button desktop-create" onClick={openCreate}><Plus size={17}/> Tạo {config.singular}</button>}
               {screen === "library" && canManageLibrary && <button className="create-button desktop-create" onClick={() => { setEditingLibraryId(undefined); setLibraryDraft({ name: "", description: "", url: "" }); setLibraryModal(true); }}><Plus size={17}/> Thêm sheet</button>}
@@ -1782,7 +1808,16 @@ export default function App() {
         <div className="form-footer"><button type="button" className="outline-button" onClick={() => setAccountModal(false)}>Hủy</button><button className="create-button"><Check size={16}/> Lưu</button></div>
       </form></div>}
 
-      {toast && <div className={`toast toast-${toastTone}`} role={toastTone === "error" ? "alert" : "status"}>{toastTone === "error" ? <AlertCircle size={16}/> : uploadingDrafts ? <LoaderCircle className="upload-spinner" size={16}/> : <Check size={16}/>}<span>{toast}</span></div>}
+      {uploadingDrafts && <div className="upload-lock-overlay" role="dialog" aria-modal="true" aria-label="Đang tải dữ liệu lên" tabIndex={-1} autoFocus>
+        <section className="upload-progress-card">
+          <span className="upload-progress-icon"><LoaderCircle className="upload-spinner" size={24}/></span>
+          <h2>Đang cập nhật dữ liệu</h2>
+          <p>{uploadStage || "Vui lòng chờ trong giây lát..."}</p>
+          <div className="upload-progress-track" role="progressbar" aria-label="Đang tải dữ liệu lên"><i/></div>
+          <small>Vui lòng không đóng trang hoặc thao tác cho đến khi hoàn tất.</small>
+        </section>
+      </div>}
+      {toast && <div className={`toast toast-${toastTone} ${uploadNotice ? "toast-prominent" : ""}`} role={toastTone === "error" ? "alert" : "status"}>{toastTone === "error" ? <AlertCircle size={20}/> : uploadingDrafts ? <LoaderCircle className="upload-spinner" size={20}/> : <Check size={20}/>}<span>{toast}</span></div>}
     </div>
   );
 }

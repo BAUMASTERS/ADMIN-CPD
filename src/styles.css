@@ -1063,6 +1063,146 @@ body{
 .toast-success svg{
   color:var(--green);
 }
+.upload-data-button.is-uploading{
+  position:relative;
+  min-width:240px;
+  min-height:48px;
+  overflow:hidden;
+  justify-content:flex-start;
+  padding-bottom:9px;
+  background:var(--button-fill);
+  color:#fff;
+  box-shadow:0 8px 25px color-mix(in srgb,var(--accent) 28%,transparent);
+}
+.upload-data-button.is-uploading>span:not(.upload-button-progress){
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.upload-button-progress{
+  position:absolute;
+  right:10px;
+  bottom:6px;
+  left:10px;
+  height:3px;
+  overflow:hidden;
+  border-radius:4px;
+  background:#ffffff48;
+}
+.upload-button-progress i,.upload-progress-track i{
+  display:block;
+  width:38%;
+  height:100%;
+  border-radius:inherit;
+  background:#fff;
+  box-shadow:0 0 10px #ffffff80;
+  animation:upload-progress-sweep 1.25s ease-in-out infinite;
+}
+@keyframes upload-progress-sweep{
+  0%{transform:translateX(-110%)}
+  50%{transform:translateX(120%)}
+  100%{transform:translateX(280%)}
+}
+.upload-lock-overlay{
+  position:fixed;
+  inset:0;
+  z-index:1000;
+  display:grid;
+  place-items:center;
+  padding:22px;
+  background:color-mix(in srgb,#101820 56%,transparent);
+  backdrop-filter:blur(7px);
+  -webkit-backdrop-filter:blur(7px);
+  cursor:wait;
+}
+.upload-progress-card{
+  width:min(440px,100%);
+  display:grid;
+  justify-items:center;
+  gap:13px;
+  padding:30px 32px 26px;
+  border:1px solid color-mix(in srgb,var(--accent) 35%,var(--border));
+  border-radius:20px;
+  background:color-mix(in srgb,var(--surface) 92%,transparent);
+  box-shadow:0 25px 90px #0005,inset 0 1px #ffffff45;
+  text-align:center;
+  cursor:default;
+}
+.upload-progress-icon{
+  width:54px;
+  height:54px;
+  display:grid;
+  place-items:center;
+  border:1px solid color-mix(in srgb,var(--accent) 38%,var(--border));
+  border-radius:16px;
+  background:var(--accent-soft);
+  color:var(--accent-strong);
+}
+.upload-progress-card h2{
+  margin:2px 0 0;
+  font-size:18px;
+  letter-spacing:-.3px;
+}
+.upload-progress-card p{
+  margin:0;
+  color:var(--muted);
+  font-size:12px;
+}
+.upload-progress-track{
+  width:100%;
+  height:6px;
+  overflow:hidden;
+  border-radius:8px;
+  background:var(--surface-3);
+}
+.upload-progress-track i{
+  width:32%;
+  background:var(--button-fill);
+  box-shadow:none;
+}
+.upload-progress-card small{
+  color:var(--subtle);
+  font-size:10px;
+  line-height:1.5;
+}
+.toast-prominent{
+  position:fixed;
+  top:50%;
+  right:auto;
+  bottom:auto;
+  left:50%;
+  z-index:1100;
+  width:min(560px,calc(100vw - 32px));
+  min-height:84px;
+  justify-content:center;
+  padding:20px 25px;
+  border-width:1px;
+  border-radius:16px;
+  font-size:15px;
+  font-weight:600;
+  line-height:1.5;
+  text-align:left;
+  transform:translate(-50%,-50%);
+  animation:upload-notice-in .2s ease-out both;
+}
+.toast-prominent svg{width:23px;height:23px;flex:none}
+.toast-prominent.toast-success{
+  border-color:color-mix(in srgb,var(--green) 48%,var(--border));
+  box-shadow:0 18px 70px color-mix(in srgb,var(--green) 17%,#0003);
+}
+.toast-prominent.toast-error{
+  border-color:color-mix(in srgb,var(--red) 55%,var(--border));
+  box-shadow:0 18px 70px color-mix(in srgb,var(--red) 17%,#0003);
+}
+@keyframes upload-notice-in{
+  from{opacity:0;transform:translate(-50%,-46%) scale(.98)}
+  to{opacity:1;transform:translate(-50%,-50%) scale(1)}
+}
+@media(max-width:760px){
+  .upload-data-button.is-uploading{min-width:0;max-width:min(58vw,250px)}
+  .upload-progress-card{padding:25px 20px 22px}
+  .upload-progress-card h2{font-size:16px}
+  .toast-prominent{min-height:72px;padding:17px;font-size:13px}
+}
 
 :root[data-theme="light"]{
   --bg:#f1f8fb;
