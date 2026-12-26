@@ -8,7 +8,6 @@ import {
 } from "lucide-react";
 import { listRecords, uploadRecordDrafts } from "./services/records";
 import {
-  cacheReadValue,
   clearAdminSession,
   deleteAdminAccount,
   deleteAdminLibraryItem,
@@ -117,15 +116,6 @@ const icons = {
   hosts: Users,
   equipment: HardDrive
 };
-
-function scheduleSourceId(record: RecordItem) {
-  if (record.sourceId) return record.sourceId;
-  const type = (record.values.type || "").trim();
-  if (/mega/i.test(type) || /^mg$/i.test(type)) return "mega";
-  if (/booking/i.test(type)) return "booking";
-  if (/campaign/i.test(type)) return "campaign";
-  return "web-data";
-}
 
 function isCpdMonthlyScheduleSource(sourceId?: string) {
   return /^T(?:0?[1-9]|1[0-2])\.\d{4}$/.test(sourceId || "");

@@ -518,22 +518,6 @@ body{background:var(--bg)}
   --ice-blue:#9c7cff;
 }
 :root[data-theme="dark"] body{background-color:var(--bg)}
-:root[data-theme="dark"] body::before{
-  content:"";
-  position:fixed;
-  inset:0;
-  z-index:-1;
-  pointer-events:none;
-  background:
-    radial-gradient(circle at 18% 22%,#d8cdfd99 0 1px,transparent 1.5px),
-    radial-gradient(circle at 72% 16%,#ffffffb8 0 1px,transparent 1.5px),
-    radial-gradient(circle at 54% 48%,#b8a4ff80 0 1px,transparent 1.5px),
-    radial-gradient(circle at 88% 68%,#ffffff73 0 1px,transparent 1.5px),
-    radial-gradient(circle at 31% 78%,#9c7cff66 0 1.2px,transparent 1.8px),
-    radial-gradient(circle at 8% 92%,#ffffff80 0 1px,transparent 1.5px),
-    linear-gradient(135deg,#090716 0%,#17102c 55%,#25184a 100%);
-  background-size:170px 170px,220px 220px,260px 260px,190px 190px,240px 240px,210px 210px,100% 100%;
-}
 .library-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 17px}
 .library-filter-tabs{display:flex;gap:5px;padding:3px;border:1px solid var(--border);border-radius:9px;background:var(--surface-2)}
 .library-filter-tabs button{height:29px;padding:0 11px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-size:9px}
@@ -1050,8 +1034,15 @@ body{
 .upload-data-button.is-uploading{
   cursor:wait;
   opacity:.82;
-  background:var(--accent-strong);
+  position:relative;
+  min-width:240px;
+  min-height:48px;
+  overflow:hidden;
+  justify-content:flex-start;
+  padding-bottom:9px;
+  background:var(--button-fill);
   color:#fff;
+  box-shadow:0 8px 25px color-mix(in srgb,var(--accent) 28%,transparent);
 }
 .toast-error{
   border-color:color-mix(in srgb,var(--red) 45%,var(--border));
@@ -1062,17 +1053,6 @@ body{
 }
 .toast-success svg{
   color:var(--green);
-}
-.upload-data-button.is-uploading{
-  position:relative;
-  min-width:240px;
-  min-height:48px;
-  overflow:hidden;
-  justify-content:flex-start;
-  padding-bottom:9px;
-  background:var(--button-fill);
-  color:#fff;
-  box-shadow:0 8px 25px color-mix(in srgb,var(--accent) 28%,transparent);
 }
 .upload-data-button.is-uploading>span:not(.upload-button-progress){
   overflow:hidden;
@@ -1144,8 +1124,11 @@ body{
 }
 .upload-progress-card p{
   margin:0;
+  max-width:100%;
   color:var(--muted);
   font-size:12px;
+  overflow-wrap:anywhere;
+  line-height:1.6;
 }
 .upload-progress-track{
   width:100%;
@@ -1163,11 +1146,6 @@ body{
   color:var(--subtle);
   font-size:10px;
   line-height:1.5;
-}
-.upload-progress-card p{
-  max-width:100%;
-  overflow-wrap:anywhere;
-  line-height:1.6;
 }
 .upload-progress-track.is-complete i{
   width:100%;
@@ -1296,9 +1274,6 @@ body{
     radial-gradient(ellipse at 82% 100%,color-mix(in srgb,var(--palette-velvet) 3%,transparent),transparent 42%),
     linear-gradient(135deg,#f1f8fb,#f5f9fc 58%,#f1f7fb);
   background-attachment:fixed;
-}
-:root[data-theme="dark"] body::before{
-  display:none;
 }
 :root[data-theme="dark"] body{
   background-image:

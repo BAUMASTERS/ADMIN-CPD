@@ -917,11 +917,6 @@ function verifyCurrentRow_(sheet, rowNumber, startColumn, width, expectedVersion
   }
 }
 
-function writeEntireRow_(sheet, rowNumber, values) {
-  const targetRow = rowNumber || appendRowNumber_(sheet);
-  writeRowCells_(sheet, targetRow, values.map((value, index) => index + 1), values);
-}
-
 function writeRowCells_(sheet, rowNumber, columns, values) {
   const targetRow = rowNumber || appendRowNumber_(sheet);
   columns.forEach((column, index) => {
@@ -1040,17 +1035,6 @@ function validateRequired_(values, keys) {
       throw new Error('Vui lòng nhập đầy đủ thông tin bắt buộc.');
     }
   });
-}
-
-function validateScheduleDate_(value) {
-  if (!/^\d{1,2}[\/.-]\d{1,2}(?:[\/.-]\d{2,4})?$/.test(String(value || '').trim())) {
-    throw new Error('Ngày cần có định dạng dd/MM, ví dụ 06/11.');
-  }
-}
-
-function validateTime_(value, label) {
-  const match = String(value || '').match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
-  if (!match) throw new Error(label + ' cần có định dạng HH:mm.');
 }
 
 function cleanText_(value, fieldName) {
