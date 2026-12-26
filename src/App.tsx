@@ -1133,6 +1133,7 @@ export default function App() {
     const mutations = currentDivisionDrafts.map(([key, draft]) => ({ key, ...draft }));
     setUploadStage(`Đang gửi ${mutations.length} thay đổi lên sheet`);
     setToast("");
+    setUploadNotice(false);
     try {
       const outcomes = await uploadRecordDrafts(mutations, division);
       const uploadedKeys = outcomes.filter(outcome => outcome.success).map(outcome => outcome.key);
@@ -1808,16 +1809,27 @@ export default function App() {
         <div className="form-footer"><button type="button" className="outline-button" onClick={() => setAccountModal(false)}>Hủy</button><button className="create-button"><Check size={16}/> Lưu</button></div>
       </form></div>}
 
-      {uploadingDrafts && <div className="upload-lock-overlay" role="dialog" aria-modal="true" aria-label="Đang tải dữ liệu lên" tabIndex={-1} autoFocus>
-        <section className="upload-progress-card">
-          <span className="upload-progress-icon"><LoaderCircle className="upload-spinner" size={24}/></span>
-          <h2>Đang cập nhật dữ liệu</h2>
-          <p>{uploadStage || "Vui lòng chờ trong giây lát..."}</p>
-          <div className="upload-progress-track" role="progressbar" aria-label="Đang tải dữ liệu lên"><i/></div>
-          <small>Vui lòng không đóng trang hoặc thao tác cho đến khi hoàn tất.</small>
+      {(uploadingDrafts || (uploadNotice && toast)) && <div className={`upload-lock-overlay ${uploadNotice ? `upload-result-${toastTone}` : ""}`} role="dialog" aria-modal="true" aria-label={uploadingDrafts ? "Đang tải dữ liệu lên" : toastTone === "error" ? "Tải dữ liệu thất bại" : "Tải dữ liệu thành công"} tabIndex={-1} autoFocus onKeyDown={event => {
+        if (!uploadingDrafts && event.key === "Tab") {
+          event.preventDefault();
+          event.currentTarget.querySelector("button")?.focus();
+        }
+        if (!uploadingDrafts && event.key === "Escape") {
+          setToast("");
+          setUploadNotice(false);
+        }
+      }}>
+        <section className={`upload-progress-card ${uploadNotice ? `upload-result-card upload-result-card-${toastTone}` : ""}`}>
+          <span className="upload-progress-icon">{uploadingDrafts ? <LoaderCircle className="upload-spinner" size={24}/> : toastTone === "error" ? <AlertCircle size={24}/> : <Check size={24}/>}</span>
+          <h2>{uploadingDrafts ? "Đang cập nhật dữ liệu" : toastTone === "error" ? "Cập nhật chưa hoàn tất" : "Cập nhật thành công"}</h2>
+          <p>{uploadingDrafts ? uploadStage || "Vui lòng chờ trong giây lát..." : toast}</p>
+          <div className={`upload-progress-track ${uploadNotice ? "is-complete" : ""}`} role={uploadingDrafts ? "progressbar" : "status"} aria-label={uploadingDrafts ? "Đang tải dữ liệu lên" : undefined}><i/></div>
+          {uploadingDrafts
+            ? <small>Vui lòng không đóng trang hoặc thao tác cho đến khi hoàn tất.</small>
+            : <button className="upload-result-close" onClick={() => { setToast(""); setUploadNotice(false); }}>Đóng</button>}
         </section>
       </div>}
-      {toast && <div className={`toast toast-${toastTone} ${uploadNotice ? "toast-prominent" : ""}`} role={toastTone === "error" ? "alert" : "status"}>{toastTone === "error" ? <AlertCircle size={20}/> : uploadingDrafts ? <LoaderCircle className="upload-spinner" size={20}/> : <Check size={20}/>}<span>{toast}</span></div>}
+      {toast && !uploadNotice && <div className={`toast toast-${toastTone}`} role={toastTone === "error" ? "alert" : "status"}>{toastTone === "error" ? <AlertCircle size={20}/> : <Check size={20}/>}<span>{toast}</span></div>}
     </div>
   );
 }

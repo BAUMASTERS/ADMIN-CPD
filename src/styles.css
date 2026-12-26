@@ -1164,6 +1164,39 @@ body{
   font-size:10px;
   line-height:1.5;
 }
+.upload-progress-card p{
+  max-width:100%;
+  overflow-wrap:anywhere;
+  line-height:1.6;
+}
+.upload-progress-track.is-complete i{
+  width:100%;
+  animation:none;
+  background:var(--green);
+  box-shadow:none;
+}
+.upload-result-error .upload-progress-icon{
+  border-color:color-mix(in srgb,var(--red) 45%,var(--border));
+  background:color-mix(in srgb,var(--red) 12%,var(--surface));
+  color:var(--red);
+}
+.upload-result-card-error .upload-progress-track.is-complete i{background:var(--red)}
+.upload-result-close{
+  min-width:110px;
+  min-height:38px;
+  margin-top:3px;
+  padding:0 16px;
+  border:1px solid var(--border);
+  border-radius:10px;
+  background:var(--surface-2);
+  color:var(--text);
+  font-size:11px;
+  font-weight:600;
+}
+.upload-result-close:hover{
+  border-color:var(--accent);
+  background:var(--accent-soft);
+}
 .toast-prominent{
   position:fixed;
   top:50%;
