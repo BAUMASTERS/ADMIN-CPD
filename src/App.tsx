@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
 import {
   ArrowUp, CalendarDays, ChevronDown, ChevronLeft, ChevronRight,
   Database, FileText, FolderOpen, LockKeyhole, Menu, Moon,
@@ -20,7 +20,7 @@ import {
   loadAdminBootstrap,
   loginAdmin,
   logoutAdmin,
-  peekReadCache,
+  peekCachedRecords,
   saveAdminAccountRecord,
   saveAdminLibraryItem,
   setAdminAccountActive,
@@ -347,6 +347,131 @@ function SeasonalLayer() {
   );
 }
 
+type ThemedSelectOption = {
+  value: string;
+  label: string;
+  disabled?: boolean;
+};
+
+function ThemedSelect({
+  ariaLabel,
+  className = "",
+  disabled = false,
+  onChange,
+  options,
+  value
+}: {
+  ariaLabel: string;
+  className?: string;
+  disabled?: boolean;
+  onChange: (value: string) => void;
+  options: ThemedSelectOption[];
+  value: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const listboxId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const selectedIndex = options.findIndex(option => option.value === value && !option.disabled);
+  const selectedOption = options.find(option => option.value === value);
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutsidePointer);
+    return () => document.removeEventListener("pointerdown", closeOnOutsidePointer);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const firstEnabledIndex = options.findIndex(option => !option.disabled);
+    const nextIndex = selectedIndex >= 0 ? selectedIndex : firstEnabledIndex;
+    setActiveIndex(nextIndex);
+    if (nextIndex >= 0) requestAnimationFrame(() => optionRefs.current[nextIndex]?.focus());
+  }, [open]);
+
+  function closeMenu() {
+    setOpen(false);
+    triggerRef.current?.focus();
+  }
+
+  function moveFocus(currentIndex: number, direction: -1 | 1) {
+    for (let step = 1; step <= options.length; step++) {
+      const nextIndex = (currentIndex + direction * step + options.length) % options.length;
+      if (!options[nextIndex]?.disabled) {
+        setActiveIndex(nextIndex);
+        optionRefs.current[nextIndex]?.focus();
+        return;
+      }
+    }
+  }
+
+  function handleOptionKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>, index: number) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeMenu();
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      moveFocus(index, event.key === "ArrowDown" ? 1 : -1);
+    } else if (event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      const candidates = options.map((option, optionIndex) => option.disabled ? -1 : optionIndex).filter(optionIndex => optionIndex >= 0);
+      const nextIndex = event.key === "Home" ? candidates[0] : candidates[candidates.length - 1];
+      if (nextIndex !== undefined) {
+        setActiveIndex(nextIndex);
+        optionRefs.current[nextIndex]?.focus();
+      }
+    }
+  }
+
+  return <div className={`themed-select ${className}`} ref={rootRef}>
+    <button
+      type="button"
+      className="themed-select-trigger"
+      aria-label={ariaLabel}
+      aria-haspopup="listbox"
+      aria-expanded={open}
+      aria-controls={open ? listboxId : undefined}
+      disabled={disabled}
+      ref={triggerRef}
+      onClick={() => setOpen(current => !current)}
+      onKeyDown={event => {
+        if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+          event.preventDefault();
+          setOpen(true);
+        }
+      }}
+    >
+      <span>{selectedOption?.label || value}</span>
+      <ChevronDown size={14} aria-hidden="true"/>
+    </button>
+    {open && <div className="themed-select-menu" id={listboxId} role="listbox" aria-label={ariaLabel}>
+      {options.map((option, index) => <button
+        key={option.value}
+        type="button"
+        role="option"
+        aria-selected={option.value === value}
+        className={`themed-select-option ${option.value === value ? "selected" : ""} ${activeIndex === index ? "active" : ""}`}
+        disabled={option.disabled}
+        ref={element => { optionRefs.current[index] = element; }}
+        onMouseEnter={() => setActiveIndex(index)}
+        onKeyDown={event => handleOptionKeyDown(event, index)}
+        onClick={() => {
+          onChange(option.value);
+          closeMenu();
+        }}
+      >
+        <span>{option.label}</span>
+        {option.value === value && <Check size={14} aria-hidden="true"/>}
+      </button>)}
+    </div>}
+  </div>;
+}
+
 const SHOPEE_BLOCKED_TITLE_TERMS = [
   "số 1", "duy nhất", "tốt nhất", "hoàn tiền 100%", "chắc chắn hết",
   "cam kết chữa khỏi", "trị dứt điểm", "chuyển khoản", "ck", "ngân hàng",
@@ -554,6 +679,7 @@ export default function App() {
   const [uploadingDrafts, setUploadingDrafts] = useState(false);
   const [uploadStage, setUploadStage] = useState("");
   const [uploadNotice, setUploadNotice] = useState(false);
+  const [noticeContext, setNoticeContext] = useState<"upload" | "library-success" | "library-error" | "library-refresh-error">("upload");
   const [recordDrafts, setRecordDrafts] = useState<Record<string, RecordDraft>>({});
   const [toast, setToast] = useState("");
   const [toastTone, setToastTone] = useState<"success" | "error">("success");
@@ -582,6 +708,7 @@ export default function App() {
   const [library, setLibrary] = useState(initialLibrary);
   const [libraryFilter, setLibraryFilter] = useState<"all" | Division>("all");
   const [libraryModal, setLibraryModal] = useState(false);
+  const [librarySaving, setLibrarySaving] = useState(false);
   const [editingLibraryId, setEditingLibraryId] = useState<string | undefined>();
   const [libraryDraft, setLibraryDraft] = useState({ name: "", description: "", url: "" });
   const [demoRole, setDemoRole] = useState<AdminRole>("admincpd");
@@ -671,7 +798,7 @@ export default function App() {
     }
     if (!adminSession) return;
     const cacheKey = `records:${adminSession.username}:${division}:${module}:${effectiveHostGroup}`;
-    const cached = peekReadCache<RecordItem[]>(cacheKey);
+    const cached = peekCachedRecords(cacheKey);
     if (cached) {
       setRecords(cached.map(record => ({
         ...record,
@@ -684,6 +811,10 @@ export default function App() {
     loadAdminBootstrap(division, module, effectiveHostGroup)
       .then(bootstrap => {
         if (!active) return;
+        if (bootstrap.error) {
+          setToastTone("error");
+          setToast(bootstrap.error);
+        }
         const hostsEco = bootstrap.hostsEco || [];
         const hostsBas = bootstrap.hostsBas || [];
         const hostCodeLengths = [...hostsEco, ...hostsBas]
@@ -706,7 +837,6 @@ export default function App() {
       })
       .catch(error => {
         if (!active) return;
-        setRecords([]);
         const message = error instanceof Error ? error.message : "Không thể tải dữ liệu.";
         setToastTone("error");
         setToast(message);
@@ -797,7 +927,7 @@ export default function App() {
       return () => { active = false; };
     }
     if (!adminSession) return;
-    const cached = peekReadCache<RecordItem[]>(`records:${adminSession.username}:${division}:schedules:ECO ID`);
+    const cached = peekCachedRecords(`records:${adminSession.username}:${division}:schedules:ECO ID`);
     if (cached) {
       const schedules = cached.map(record => ({
       ...record,
@@ -859,7 +989,10 @@ export default function App() {
         })));
       })
       .catch(error => {
-        if (active) setToast(error instanceof Error ? error.message : "Không thể tải thư viện.");
+        if (active) {
+          setToastTone("error");
+          setToast(error instanceof Error ? error.message : "Không thể tải thư viện.");
+        }
       });
     return () => { active = false; };
   }, [screen, adminSession]);
@@ -1018,7 +1151,7 @@ export default function App() {
       if (session.role === "admincpd") setDivision("CPD");
       if (session.role === "adminpng") setDivision("P&G");
       const activeDivision = session.role === "adminpng" ? "P&G" : session.role === "admincpd" ? "CPD" : division;
-      const cachedSchedules = peekReadCache<RecordItem[]>(
+      const cachedSchedules = peekCachedRecords(
         `records:${session.username}:${activeDivision}:schedules:ECO ID`
       );
       setRecords(cachedSchedules?.map(record => ({
@@ -1399,6 +1532,7 @@ export default function App() {
 
   async function uploadPendingDrafts() {
     if (uploadingDrafts) return;
+    setNoticeContext("upload");
     const forbiddenHostDraft = currentDivisionDrafts.find(([, draft]) =>
       draft.module === "hosts" &&
       isCpdIdHostGroup(draft.hostGroup) &&
@@ -1512,7 +1646,16 @@ export default function App() {
   async function saveLibraryItem(event: FormEvent) {
     event.preventDefault();
     const name = libraryDraft.name.trim();
-    if (!name) return;
+    if (librarySaving) return;
+    if (!name) {
+      setToastTone("error");
+      setToast("Tên sheet không được để trống.");
+      return;
+    }
+    let persisted = false;
+    setLibrarySaving(true);
+    setUploadStage("Đang lưu sheet và làm mới danh sách thư viện...");
+    setToast("");
     try {
       const existing = editingLibraryId ? library.find(item => item.id === editingLibraryId) : undefined;
       if (editingLibraryId && !existing) throw new Error("Không tìm thấy tài liệu cần cập nhật. Hãy tải lại thư viện.");
@@ -1530,11 +1673,17 @@ export default function App() {
           description: libraryDraft.description.trim(),
           url: libraryDraft.url.trim()
         });
-        setLibrary(await listAdminLibrary(true));
+        persisted = true;
+        try {
+          setLibrary(await listAdminLibrary(true));
+        } catch (error) {
+          throw new Error(`Đã lưu sheet nhưng không thể tải lại thư viện: ${error instanceof Error ? error.message : "Lỗi không xác định"}`);
+        }
       } else if (editingLibraryId) {
         setLibrary(current => current.map(item => item.id === editingLibraryId
           ? { ...item, name, description: libraryDraft.description.trim(), updated: "Vừa cập nhật", url: libraryDraft.url.trim() }
           : item));
+        persisted = true;
       } else {
         setLibrary(current => [{
           id: `lib-${Date.now()}`,
@@ -1544,6 +1693,7 @@ export default function App() {
           updated: "Vừa cập nhật",
           url: libraryDraft.url.trim()
         }, ...current]);
+        persisted = true;
       }
       setLibraryDraft({ name: "", description: "", url: "" });
       setEditingLibraryId(undefined);
@@ -1551,8 +1701,22 @@ export default function App() {
       setToast(isBackendEnabled
         ? (editingLibraryId ? "Đã cập nhật sheet trong thư viện." : "Đã thêm sheet vào thư viện.")
         : (editingLibraryId ? "Đã cập nhật sheet trong thư viện demo." : "Đã thêm sheet vào thư viện demo."));
+      setToastTone("success");
+      setNoticeContext("library-success");
+      setUploadNotice(true);
     } catch (error) {
+      if (persisted) {
+        setLibraryDraft({ name: "", description: "", url: "" });
+        setEditingLibraryId(undefined);
+        setLibraryModal(false);
+      }
       setToast(error instanceof Error ? error.message : "Không thể lưu sheet trong thư viện.");
+      setToastTone("error");
+      setNoticeContext(persisted ? "library-refresh-error" : "library-error");
+      setUploadNotice(true);
+    } finally {
+      setLibrarySaving(false);
+      setUploadStage("");
     }
   }
 
@@ -1759,7 +1923,16 @@ export default function App() {
         </a>
         <a className="room-web-link" href="https://baumasters.github.io/WEB-BAU-MASTER/" target="_blank" rel="noreferrer"><ExternalLink size={16}/><span>Web phòng</span></a>
         <div className="top-actions">
-          <label className="division-picker"><span>Division</span><select value={division} onChange={event => setDivision(event.target.value as Division)}><option value="CPD" disabled={!canAccessDivision(adminSession?.role, "CPD")}>CPD</option><option value="P&G" disabled={!canAccessDivision(adminSession?.role, "P&G")}>P&amp;G</option></select><ChevronDown size={14}/></label>
+          <div className="division-picker"><span>Division</span><ThemedSelect
+            ariaLabel="Chọn division"
+            className="division-select"
+            value={division}
+            onChange={value => setDivision(value as Division)}
+            options={[
+              { value: "CPD", label: "CPD", disabled: !canAccessDivision(adminSession?.role, "CPD") },
+              { value: "P&G", label: "P&G", disabled: !canAccessDivision(adminSession?.role, "P&G") }
+            ]}
+          /></div>
           <button className="icon-button" aria-label="Thông báo"><Bell size={19}/></button>
           {isDataModule && canCreate && <button className="create-button mobile-create-button" onClick={openCreate} aria-label={`Tạo ${config.singular}`} title={`Tạo ${config.singular}`}><Plus size={17}/><span>Tạo {config.singular}</span></button>}
           <button className="icon-button theme-toggle" onClick={() => setTheme(current => current === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"} title={theme === "dark" ? "Giao diện sáng" : "Giao diện tối"}>{theme === "dark" ? <Sun size={19}/> : <Moon size={19}/>}</button>
@@ -1965,7 +2138,14 @@ export default function App() {
                   <div className="filters">
                     <label className="table-search"><Search size={16}/><input placeholder={module === "hosts" ? "Tìm tên hoặc mã host..." : "Tìm trong danh sách..."} value={query} onChange={event => setQuery(event.target.value)}/></label>
                     {module === "titles" && <><label className="select-wrap"><select aria-label="Lọc title theo sàn" value={filterPlatform} onChange={event => setFilterPlatform(event.target.value)}><option value="all">Tất cả sàn</option><option value="TTS">TTS</option><option value="SHP">SHP</option></select><ChevronDown size={15}/></label><label className="select-wrap"><select aria-label="Lọc title theo brand" value={filterBrand} onChange={event => setFilterBrand(event.target.value)}><option value="all">Tất cả brand</option>{recordBrands.map(brand => <option key={brand} value={brand}>{brand}</option>)}</select><ChevronDown size={15}/></label></>}
-                    {module === "hosts" && <label className="select-wrap host-group-select"><select aria-label="Chọn nhóm mã host" value={effectiveHostGroup} disabled={activeAdminRole === "adminpng"} onChange={event => setHostGroup(event.target.value)}><option>ECO ID</option><option>CPD ID</option></select><ChevronDown size={15}/></label>}
+                    {module === "hosts" && <ThemedSelect
+                      ariaLabel="Chọn nhóm mã host"
+                      className="host-group-select"
+                      value={effectiveHostGroup}
+                      disabled={activeAdminRole === "adminpng"}
+                      onChange={setHostGroup}
+                      options={[{ value: "ECO ID", label: "ECO ID" }, { value: "CPD ID", label: "CPD ID" }]}
+                    />}
                   </div>
                 </div>
                 {module === "equipment" ? selectedEquipment ? (
@@ -2256,15 +2436,15 @@ export default function App() {
         <div className="form-footer"><button type="button" className="outline-button" onClick={() => setFormOpen(false)}>Hủy</button><button className="create-button" disabled={saving}><Check size={16}/>{saving ? "Đang lưu..." : "Lưu"}</button></div>
       </form></div>}
 
-      {libraryModal && <div className="form-overlay"><form className="small-modal" onSubmit={saveLibraryItem}>
-        <div className="form-header"><div><span className="eyebrow">SUPERADMIN · MÔ PHỎNG</span><h2>{editingLibraryId ? "Sửa sheet trong thư viện" : "Thêm sheet vào thư viện"}</h2><p>Danh mục sheet được quản lý bởi người có thẩm quyền.</p></div><button type="button" className="icon-button" onClick={() => setLibraryModal(false)} aria-label="Đóng"><X/></button></div>
+      {libraryModal && <div className="form-overlay"><form className="small-modal" aria-busy={librarySaving} onSubmit={saveLibraryItem}>
+        <div className="form-header"><div><span className="eyebrow">THƯ VIỆN · {division}</span><h2>{editingLibraryId ? "Sửa sheet trong thư viện" : "Thêm sheet vào thư viện"}</h2><p>Danh mục sheet được quản lý bởi PIC division và Superadmin.</p></div><button type="button" className="icon-button" disabled={librarySaving} onClick={() => setLibraryModal(false)} aria-label="Đóng"><X/></button></div>
         <div className="form-content"><div className="form-grid">
-          <label className="form-field"><span>Tên sheet *</span><input required value={libraryDraft.name} onChange={event => setLibraryDraft(current => ({ ...current, name: event.target.value }))}/></label>
-          <label className="form-field"><span>Division</span><input disabled value={division}/></label>
-          <label className="form-field field-full"><span>Liên kết sheet</span><input type="url" value={libraryDraft.url} placeholder="https://docs.google.com/spreadsheets/d/..." onChange={event => setLibraryDraft(current => ({ ...current, url: event.target.value }))}/></label>
-          <label className="form-field field-full"><span>Mô tả</span><textarea value={libraryDraft.description} onChange={event => setLibraryDraft(current => ({ ...current, description: event.target.value }))}/></label>
+          <label className="form-field"><span>Tên sheet *</span><input required disabled={librarySaving} value={libraryDraft.name} onChange={event => setLibraryDraft(current => ({ ...current, name: event.target.value }))}/></label>
+          <label className="form-field"><span>Division</span><input disabled value={editingLibraryId ? library.find(item => item.id === editingLibraryId)?.division || division : division}/></label>
+          <label className="form-field field-full"><span>Liên kết sheet</span><input disabled={librarySaving} type="url" value={libraryDraft.url} placeholder="https://docs.google.com/spreadsheets/d/..." onChange={event => setLibraryDraft(current => ({ ...current, url: event.target.value }))}/></label>
+          <label className="form-field field-full"><span>Mô tả</span><textarea disabled={librarySaving} value={libraryDraft.description} onChange={event => setLibraryDraft(current => ({ ...current, description: event.target.value }))}/></label>
         </div></div>
-        <div className="form-footer"><button type="button" className="outline-button" onClick={() => setLibraryModal(false)}>Hủy</button><button className="create-button"><Check size={16}/> Lưu vào thư viện</button></div>
+        <div className="form-footer"><button type="button" className="outline-button" disabled={librarySaving} onClick={() => setLibraryModal(false)}>Hủy</button><button className="create-button" disabled={librarySaving}>{librarySaving ? <><LoaderCircle className="upload-spinner" size={16}/> Đang lưu...</> : <><Check size={16}/> Lưu vào thư viện</>}</button></div>
       </form></div>}
 
       {accountModal && <div className="form-overlay"><form className="small-modal" onSubmit={saveAdminAccount}>
@@ -2285,22 +2465,22 @@ export default function App() {
         <div className="form-footer"><button type="button" className="outline-button" onClick={() => setAccountModal(false)}>Hủy</button><button className="create-button"><Check size={16}/> Lưu</button></div>
       </form></div>}
 
-      {(uploadingDrafts || (uploadNotice && toast)) && <div className={`upload-lock-overlay ${uploadNotice ? `upload-result-${toastTone}` : ""}`} role="dialog" aria-modal="true" aria-label={uploadingDrafts ? "Đang tải dữ liệu lên" : toastTone === "error" ? "Tải dữ liệu thất bại" : "Tải dữ liệu thành công"} tabIndex={-1} autoFocus onKeyDown={event => {
-        if (!uploadingDrafts && event.key === "Tab") {
+      {(uploadingDrafts || librarySaving || (uploadNotice && toast)) && <div className={`upload-lock-overlay ${uploadNotice ? `upload-result-${toastTone}` : ""}`} role="dialog" aria-modal="true" aria-label={uploadingDrafts || librarySaving ? "Đang cập nhật dữ liệu" : noticeContext === "library-success" ? "Đã lưu sheet" : noticeContext === "library-refresh-error" ? "Đã lưu sheet nhưng không tải lại được thư viện" : noticeContext === "library-error" ? "Lưu sheet thất bại" : toastTone === "error" ? "Tải dữ liệu thất bại" : "Tải dữ liệu thành công"} tabIndex={-1} autoFocus onKeyDown={event => {
+        if (!uploadingDrafts && !librarySaving && event.key === "Tab") {
           event.preventDefault();
           event.currentTarget.querySelector("button")?.focus();
         }
-        if (!uploadingDrafts && event.key === "Escape") {
+        if (!uploadingDrafts && !librarySaving && event.key === "Escape") {
           setToast("");
           setUploadNotice(false);
         }
       }}>
-        <section className={`upload-progress-card ${uploadNotice ? `upload-result-card upload-result-card-${toastTone}` : ""}`}>
-          <span className="upload-progress-icon">{uploadingDrafts ? <LoaderCircle className="upload-spinner" size={24}/> : toastTone === "error" ? <AlertCircle size={24}/> : <Check size={24}/>}</span>
-          <h2>{uploadingDrafts ? "Đang cập nhật dữ liệu" : toastTone === "error" ? "Cập nhật chưa hoàn tất" : "Cập nhật thành công"}</h2>
-          <p>{uploadingDrafts ? uploadStage || "Vui lòng chờ trong giây lát..." : toast}</p>
-          <div className={`upload-progress-track ${uploadNotice ? "is-complete" : ""}`} role={uploadingDrafts ? "progressbar" : "status"} aria-label={uploadingDrafts ? "Đang tải dữ liệu lên" : undefined}><i/></div>
-          {uploadingDrafts
+        <section className={`upload-progress-card ${uploadNotice && !uploadingDrafts && !librarySaving ? `upload-result-card upload-result-card-${toastTone}` : ""}`}>
+          <span className="upload-progress-icon">{uploadingDrafts || librarySaving ? <LoaderCircle className="upload-spinner" size={24}/> : toastTone === "error" ? <AlertCircle size={24}/> : <Check size={24}/>}</span>
+          <h2>{uploadingDrafts || librarySaving ? "Đang cập nhật dữ liệu" : noticeContext === "library-success" ? "Sheet đã được lưu" : noticeContext === "library-refresh-error" ? "Sheet đã lưu, tải lại chưa thành công" : noticeContext === "library-error" ? "Không thể lưu sheet" : toastTone === "error" ? "Cập nhật chưa hoàn tất" : "Cập nhật thành công"}</h2>
+          <p>{uploadingDrafts || librarySaving ? uploadStage || "Vui lòng chờ trong giây lát..." : toast}</p>
+          <div className={`upload-progress-track ${uploadNotice && !uploadingDrafts && !librarySaving ? "is-complete" : ""}`} role={uploadingDrafts || librarySaving ? "progressbar" : "status"} aria-label={uploadingDrafts || librarySaving ? "Đang tải dữ liệu lên" : undefined}><i/></div>
+          {uploadingDrafts || librarySaving
             ? <small>Vui lòng không đóng trang hoặc thao tác cho đến khi hoàn tất.</small>
             : <button className="upload-result-close" onClick={() => { setToast(""); setUploadNotice(false); }}>Đóng</button>}
         </section>

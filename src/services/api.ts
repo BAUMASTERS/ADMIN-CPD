@@ -71,23 +71,168 @@ const inFlightBootstrap = new Map<string, Promise<AdminBootstrapData>>();
 
 export const isBackendEnabled = API_BASE_URL.length > 0;
 
+function sanitizeRecordList(value: unknown, source: string) {
+  if (!Array.isArray(value)) throw new Error(`${source} did not return a record list.`);
+  const records: RecordItem[] = [];
+  let issues = 0;
+  value.forEach(entry => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      issues++;
+      return;
+    }
+    const candidate = entry as Record<string, unknown>;
+    const rowNumber = Number(candidate.rowNumber);
+    if (!Number.isInteger(rowNumber) || rowNumber < 1 ||
+      !candidate.values || typeof candidate.values !== "object" || Array.isArray(candidate.values)) {
+      issues++;
+      return;
+    }
+    const values: Record<string, string> = {};
+    Object.entries(candidate.values as Record<string, unknown>).forEach(([key, fieldValue]) => {
+      if (typeof fieldValue === "string") values[key] = fieldValue;
+      else if (typeof fieldValue === "number" || typeof fieldValue === "boolean") values[key] = String(fieldValue);
+      else if (fieldValue === null || fieldValue === undefined) values[key] = "";
+      else issues++;
+    });
+    const sourceId = typeof candidate.sourceId === "string" ? candidate.sourceId : undefined;
+    records.push({
+      id: typeof candidate.id === "string" && candidate.id
+        ? candidate.id
+        : `${sourceId || "record"}:${rowNumber}`,
+      rowNumber,
+      version: typeof candidate.version === "string" ? candidate.version : "",
+      ...(sourceId ? { sourceId } : {}),
+      values
+    });
+  });
+  return { records, issues };
+}
+
+function normalizeRecordList(value: unknown, source: string) {
+  const sanitized = sanitizeRecordList(value, source);
+  if (sanitized.issues) {
+    console.warn(`[data-integrity] ${source}: ignored or cleared ${sanitized.issues} invalid field(s)/record(s); valid records remain available.`);
+  }
+  return sanitized.records;
+}
+
+function sanitizeBootstrapData(value: unknown): AdminBootstrapData {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Apps Script returned an invalid bootstrap response.");
+  }
+  const raw = value as Record<string, unknown>;
+  if (raw.division !== "CPD" && raw.division !== "P&G") {
+    throw new Error("Apps Script returned an invalid division in bootstrap data.");
+  }
+  const bootstrap: AdminBootstrapData = { division: raw.division };
+  const groups = ["schedules", "backgrounds", "titles", "hostsEco", "hostsBas", "equipment"] as const;
+  let issues = 0;
+  groups.forEach(group => {
+    if (!(group in raw)) return;
+    try {
+      const sanitized = sanitizeRecordList(raw[group], `bootstrap.${group}`);
+      bootstrap[group] = sanitized.records;
+      issues += sanitized.issues;
+    } catch (error) {
+      bootstrap[group] = [];
+      issues++;
+      console.error(`[data-integrity] bootstrap.${group} could not be read; other data groups are kept.`, error);
+    }
+  });
+  const messages = [typeof raw.error === "string" ? raw.error : ""];
+  if (issues) messages.push(`Một số dữ liệu không hợp lệ đã được bỏ qua (${issues} lỗi); các bản ghi hợp lệ vẫn được hiển thị.`);
+  if (issues) console.warn(`[data-integrity] bootstrap skipped or cleared ${issues} invalid value(s).`);
+  const message = messages.filter(Boolean).join(" ");
+  if (message) bootstrap.error = message;
+  return bootstrap;
+}
+
+function normalizeLibraryList(value: unknown): AdminLibraryItem[] {
+  if (!Array.isArray(value)) throw new Error("Apps Script did not return a library list.");
+  let issues = 0;
+  const items = value.flatMap(entry => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      issues++;
+      return [];
+    }
+    const item = entry as Record<string, unknown>;
+    const rowNumber = Number(item.rowNumber);
+    if (!Number.isInteger(rowNumber) || rowNumber < 1 ||
+      (item.division !== "CPD" && item.division !== "P&G") ||
+      typeof item.name !== "string" || !item.name.trim()) {
+      issues++;
+      return [];
+    }
+    const text = (field: unknown) => typeof field === "string" ? field : "";
+    const division: AdminLibraryItem["division"] = item.division;
+    return [{
+      id: text(item.id) || `LIB-${rowNumber}`,
+      rowNumber,
+      version: text(item.version),
+      name: item.name,
+      division,
+      description: text(item.description),
+      updated: text(item.updated),
+      url: text(item.url)
+    }];
+  });
+  if (issues) console.warn(`[data-integrity] library: skipped ${issues} invalid item(s); valid items remain available.`);
+  return items;
+}
+
+function normalizeAccountList(value: unknown): BackendAdminAccount[] {
+  if (!Array.isArray(value)) throw new Error("Apps Script did not return an account list.");
+  let issues = 0;
+  const accounts = value.flatMap(entry => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      issues++;
+      return [];
+    }
+    const account = entry as Record<string, unknown>;
+    if (typeof account.username !== "string" || !account.username.trim() ||
+      typeof account.name !== "string" || !isAdminRole(account.role) ||
+      typeof account.active !== "boolean" || typeof account.provisioned !== "boolean") {
+      issues++;
+      return [];
+    }
+    return [{
+      username: account.username,
+      name: account.name,
+      role: account.role,
+      avatar: typeof account.avatar === "string" ? account.avatar : "",
+      active: account.active,
+      provisioned: account.provisioned
+    }];
+  });
+  if (issues) console.warn(`[data-integrity] accounts: skipped ${issues} invalid account(s); valid accounts remain available.`);
+  return accounts;
+}
+
 export function getAdminSession(): AdminSession | null {
   if (!isBackendEnabled) return null;
-  const saved = sessionStorage.getItem(SESSION_KEY);
-  if (!saved) return null;
   try {
+    const saved = sessionStorage.getItem(SESSION_KEY);
+    if (!saved) return null;
     const session = JSON.parse(saved) as AdminSession;
     return session.token && session.username && isAdminRole(session.role)
       ? session
       : null;
   } catch {
-    sessionStorage.removeItem(SESSION_KEY);
+    try {
+      sessionStorage.removeItem(SESSION_KEY);
+    } catch {
+      console.warn("Unable to clear an unreadable admin session from session storage.");
+    }
     return null;
   }
 }
 
 export function clearAdminSession(preserveScheduleCache = false) {
-  sessionStorage.removeItem(SESSION_KEY);
+  try {
+    sessionStorage.removeItem(SESSION_KEY);
+  } catch {
+    console.warn("Unable to clear the admin session from session storage.");
+  }
   clearReadCache(preserveScheduleCache);
 }
 
@@ -124,7 +269,7 @@ export async function loadAdminBootstrap(
   hostGroup = "ECO ID"
 ): Promise<AdminBootstrapData> {
   const session = requireSession();
-  const key = `${session.username}:${division}:${section}:${hostGroup}`;
+  const key = JSON.stringify([session.username, division, section, hostGroup]);
   const cachedBootstrap: AdminBootstrapData = { division };
   const isAll = section === "all";
   const needsSchedules = isAll || section === "dashboard" || section === "schedules";
@@ -138,7 +283,7 @@ export async function loadAdminBootstrap(
     (section === "hosts" && hostGroup !== "ECO ID");
   const requiredCacheValues: Array<RecordItem[] | undefined> = [];
   const readCached = (module: ModuleKey, group = "") =>
-    peekReadCache<RecordItem[]>(`records:${session.username}:${division}:${module}:${group}`);
+    peekCachedRecords(`records:${session.username}:${division}:${module}:${group}`);
   if (needsSchedules) {
     cachedBootstrap.schedules = readCached("schedules", "ECO ID");
     requiredCacheValues.push(cachedBootstrap.schedules);
@@ -169,18 +314,21 @@ export async function loadAdminBootstrap(
   const pending = inFlightBootstrap.get(key);
   if (pending) return pending;
   let request: Promise<AdminBootstrapData>;
-  request = callBackend<AdminBootstrapData>("adminBootstrap", {
+  request = callBackend<unknown>("adminBootstrap", {
     token: session.token,
     division,
     section,
     hostGroup
-  }).then(bootstrap => {
-    if (bootstrap.schedules) cacheReadValue(`records:${session.username}:${division}:schedules:ECO ID`, bootstrap.schedules);
-    if (bootstrap.backgrounds) cacheReadValue(`records:${session.username}:${division}:backgrounds:`, bootstrap.backgrounds);
-    if (bootstrap.titles) cacheReadValue(`records:${session.username}:${division}:titles:`, bootstrap.titles);
-    if (bootstrap.hostsEco) cacheReadValue(`records:${session.username}:${division}:hosts:ECO ID`, bootstrap.hostsEco);
-    if (bootstrap.hostsBas) cacheReadValue(`records:${session.username}:${division}:hosts:CPD ID`, bootstrap.hostsBas);
-    if (bootstrap.equipment) cacheReadValue(`records:${session.username}:${division}:equipment:`, bootstrap.equipment);
+  }).then(result => {
+    const bootstrap = sanitizeBootstrapData(result);
+    if (inFlightBootstrap.get(key) === request) {
+      if (bootstrap.schedules) cacheReadValue(`records:${session.username}:${division}:schedules:ECO ID`, bootstrap.schedules);
+      if (bootstrap.backgrounds) cacheReadValue(`records:${session.username}:${division}:backgrounds:`, bootstrap.backgrounds);
+      if (bootstrap.titles) cacheReadValue(`records:${session.username}:${division}:titles:`, bootstrap.titles);
+      if (bootstrap.hostsEco) cacheReadValue(`records:${session.username}:${division}:hosts:ECO ID`, bootstrap.hostsEco);
+      if (bootstrap.hostsBas) cacheReadValue(`records:${session.username}:${division}:hosts:CPD ID`, bootstrap.hostsBas);
+      if (bootstrap.equipment) cacheReadValue(`records:${session.username}:${division}:equipment:`, bootstrap.equipment);
+    }
     return bootstrap;
   }).finally(() => {
     if (inFlightBootstrap.get(key) === request) inFlightBootstrap.delete(key);
@@ -203,54 +351,55 @@ export async function listBackendRecords(
   forceRefresh = false
 ): Promise<RecordItem[]> {
   const session = requireSession();
-  return readThroughCache(
+  return readThroughCache<RecordItem[]>(
     `records:${session.username}:${division}:${module}:${hostGroup}`,
     async () => {
-      const result = await callBackend<Array<Omit<RecordItem, "id">>>("adminListRecords", {
+      const result = await callBackend<unknown>("adminListRecords", {
         token: session.token,
         section: module,
         hostGroup,
         division
       });
-      return result.map(record => ({
-        ...record,
-        id: `${record.sourceId || "record"}:${record.rowNumber}`
-      }));
+      return normalizeRecordList(result, `records.${module}`);
     },
-    forceRefresh
+    forceRefresh,
+    result => normalizeRecordList(result, `records.${module}`)
   );
 }
 
 export async function listDashboardTracking(division: "CPD" | "P&G", forceRefresh = false): Promise<RecordItem[]> {
   const session = requireSession();
-  return readThroughCache(
+  return readThroughCache<RecordItem[]>(
     `tracking:${session.username}:${division}`,
     async () => {
-      const result = await callBackend<Array<Omit<RecordItem, "id">>>("adminListDashboardTracking", {
+      const result = await callBackend<unknown>("adminListDashboardTracking", {
         token: session.token,
         division
       });
-      return result.map(record => ({ ...record, id: String(record.rowNumber) }));
+      return normalizeRecordList(result, "dashboard tracking");
     },
-    forceRefresh
+    forceRefresh,
+    result => normalizeRecordList(result, "dashboard tracking")
   );
 }
 
 export async function listAdminAccounts(forceRefresh = false): Promise<BackendAdminAccount[]> {
   const session = requireSession();
-  return readThroughCache(
+  return readThroughCache<BackendAdminAccount[]>(
     `accounts:${session.username}`,
-    () => callBackend<BackendAdminAccount[]>("adminListUsers", { token: session.token }),
-    forceRefresh
+    () => callBackend<unknown>("adminListUsers", { token: session.token }),
+    forceRefresh,
+    normalizeAccountList
   );
 }
 
 export async function listAdminLibrary(forceRefresh = false): Promise<AdminLibraryItem[]> {
   const session = requireSession();
-  return readThroughCache(
+  return readThroughCache<AdminLibraryItem[]>(
     `library:${session.username}`,
-    () => callBackend<AdminLibraryItem[]>("adminListLibrary", { token: session.token }),
-    forceRefresh
+    () => callBackend<unknown>("adminListLibrary", { token: session.token }),
+    forceRefresh,
+    normalizeLibraryList
   );
 }
 
@@ -430,9 +579,7 @@ async function callBackend<T>(action: string, payload: Record<string, unknown>):
   });
   if (!envelope.success) throw new Error(envelope.error || "Apps Script request thất bại.");
   if (!("data" in envelope)) throw new Error("Apps Script trả phản hồi không đầy đủ.");
-  if (/^admin(?:CreateUser|SaveUser|DeleteUser|SetUserActive|UpdateOwnProfile|SaveDashboardTracking|SaveRecord|SaveScheduleRecords|SaveDataBatch|DeleteRecord|SaveLibrary|DeleteLibrary)$/.test(action)) {
-    clearReadCache();
-  }
+  invalidateAfterMutation(action, payload);
   return envelope.data as T;
 }
 
@@ -444,12 +591,20 @@ export function peekReadCache<T>(key: string): T | undefined {
   try {
     const saved = sessionStorage.getItem(`${READ_CACHE_PREFIX}${key}`);
     if (!saved) return undefined;
-    const parsed = JSON.parse(saved) as { createdAt?: number; expiresAt: number; value: unknown };
-    const isOperationalRecord = OPERATIONAL_RECORD_KEY_PATTERN.test(key);
+    const parsed = JSON.parse(saved) as { createdAt?: number; expiresAt?: number; value?: unknown };
+    if (!parsed || typeof parsed !== "object" || typeof parsed.expiresAt !== "number" ||
+      !Number.isFinite(parsed.expiresAt) || !("value" in parsed)) {
+      sessionStorage.removeItem(`${READ_CACHE_PREFIX}${key}`);
+      return undefined;
+    }
+    const ttl = SCHEDULE_RECORD_KEY_PATTERN.test(key) ? SCHEDULE_CACHE_TTL_MS : READ_CACHE_TTL_MS;
     const createdAt = typeof parsed.createdAt === "number"
       ? parsed.createdAt
-      : parsed.expiresAt - (isOperationalRecord ? SCHEDULE_CACHE_TTL_MS : READ_CACHE_TTL_MS);
-    const ttl = SCHEDULE_RECORD_KEY_PATTERN.test(key) ? SCHEDULE_CACHE_TTL_MS : READ_CACHE_TTL_MS;
+      : parsed.expiresAt - ttl;
+    if (!Number.isFinite(createdAt)) {
+      sessionStorage.removeItem(`${READ_CACHE_PREFIX}${key}`);
+      return undefined;
+    }
     const expiresAt = Math.min(parsed.expiresAt, createdAt + ttl);
     if (expiresAt <= now) {
       sessionStorage.removeItem(`${READ_CACHE_PREFIX}${key}`);
@@ -458,6 +613,28 @@ export function peekReadCache<T>(key: string): T | undefined {
     readCache.set(key, { createdAt, expiresAt, value: parsed.value });
     return parsed.value as T;
   } catch {
+    try {
+      sessionStorage.removeItem(`${READ_CACHE_PREFIX}${key}`);
+    } catch {
+      console.warn(`Unable to remove corrupt cache entry ${key}.`);
+    }
+    return undefined;
+  }
+}
+
+export function peekCachedRecords(key: string): RecordItem[] | undefined {
+  const cached = peekReadCache<unknown>(key);
+  if (cached === undefined) return undefined;
+  try {
+    const sanitized = sanitizeRecordList(cached, key);
+    if (sanitized.issues || JSON.stringify(sanitized.records) !== JSON.stringify(cached)) {
+      console.warn(`[data-integrity] Sanitized invalid record data in cache ${key}; valid records were kept.`);
+      replaceCachedValue(key, sanitized.records);
+    }
+    return sanitized.records;
+  } catch (error) {
+    console.warn(`[data-integrity] Discarded invalid cache entry ${key}.`, error);
+    invalidateReadCache(cacheKey => cacheKey === key);
     return undefined;
   }
 }
@@ -484,28 +661,118 @@ export function cacheReadValue<T>(key: string, value: T) {
   }
 }
 
-function readThroughCache<T>(key: string, load: () => Promise<T>, forceRefresh: boolean): Promise<T> {
+function replaceCachedValue<T>(key: string, value: T) {
+  const cached = readCache.get(key);
+  if (!cached) {
+    cacheReadValue(key, value);
+    return;
+  }
+  const entry = { ...cached, value };
+  readCache.set(key, entry);
+  if (!OPERATIONAL_RECORD_KEY_PATTERN.test(key)) return;
+  try {
+    sessionStorage.setItem(`${READ_CACHE_PREFIX}${key}`, JSON.stringify(entry));
+  } catch {
+    console.warn(`Unable to persist sanitized cache entry ${key}; the in-memory copy remains available.`);
+  }
+}
+
+function readThroughCache<T>(
+  key: string,
+  load: () => Promise<unknown>,
+  forceRefresh: boolean,
+  normalize: (value: unknown) => T = value => value as T
+): Promise<T> {
   const pending = inFlightReads.get(key);
   if (pending) return pending as Promise<T>;
 
   if (!forceRefresh) {
-    const cached = peekReadCache<T>(key);
-    if (cached !== undefined) return Promise.resolve(cached);
+    const cached = peekReadCache<unknown>(key);
+    if (cached !== undefined) {
+      try {
+        const sanitized = normalize(cached);
+        if (JSON.stringify(sanitized) !== JSON.stringify(cached)) replaceCachedValue(key, sanitized);
+        return Promise.resolve(sanitized);
+      } catch (error) {
+        console.warn(`[data-integrity] Discarded invalid cache entry ${key}.`, error);
+        invalidateReadCache(cacheKey => cacheKey === key);
+      }
+    }
   }
 
   let request: Promise<T>;
   request = load()
     .then(value => {
+      const sanitized = normalize(value);
       if (inFlightReads.get(key) === request) {
-        cacheReadValue(key, value);
+        cacheReadValue(key, sanitized);
       }
-      return value;
+      return sanitized;
     })
     .finally(() => {
       if (inFlightReads.get(key) === request) inFlightReads.delete(key);
     });
   inFlightReads.set(key, request);
   return request;
+}
+
+function invalidateReadCache(predicate: (key: string) => boolean) {
+  [...readCache.keys()].filter(predicate).forEach(key => readCache.delete(key));
+  [...inFlightReads.keys()].filter(predicate).forEach(key => inFlightReads.delete(key));
+  [...inFlightBootstrap.keys()].forEach(key => {
+    try {
+      const [username, division] = JSON.parse(key) as [string, string];
+      const bootstrapKeys = [
+        `records:${username}:${division}:schedules:ECO ID`,
+        `records:${username}:${division}:backgrounds:`,
+        `records:${username}:${division}:titles:`,
+        `records:${username}:${division}:hosts:ECO ID`,
+        `records:${username}:${division}:hosts:CPD ID`,
+        `records:${username}:${division}:equipment:`
+      ];
+      if (bootstrapKeys.some(predicate)) inFlightBootstrap.delete(key);
+    } catch {
+      inFlightBootstrap.delete(key);
+    }
+  });
+  try {
+    Object.keys(sessionStorage)
+      .filter(key => key.startsWith(READ_CACHE_PREFIX))
+      .filter(key => predicate(key.slice(READ_CACHE_PREFIX.length)))
+      .forEach(key => sessionStorage.removeItem(key));
+  } catch {
+    console.warn("Unable to invalidate persistent read cache entries.");
+  }
+}
+
+function invalidateAfterMutation(action: string, payload: Record<string, unknown>) {
+  if (!/^admin(?:CreateUser|SaveUser|DeleteUser|SetUserActive|UpdateOwnProfile|SaveDashboardTracking|SaveRecord|SaveScheduleRecords|SaveDataBatch|DeleteRecord|SaveLibrary|DeleteLibrary)$/.test(action)) return;
+  const session = getAdminSession();
+  if (!session) {
+    clearReadCache();
+    return;
+  }
+  const accountPrefix = `accounts:${session.username}`;
+  const libraryPrefix = `library:${session.username}`;
+  const division = payload.division === "CPD" || payload.division === "P&G" ? payload.division : "";
+  const divisionRecordsPrefix = `records:${session.username}:${division}:`;
+  const trackingKey = `tracking:${session.username}:${division}`;
+  if (/^admin(?:CreateUser|SaveUser|DeleteUser|SetUserActive|UpdateOwnProfile)$/.test(action)) {
+    invalidateReadCache(key => key === accountPrefix);
+  } else if (action === "adminSaveLibrary" || action === "adminDeleteLibrary") {
+    invalidateReadCache(key => key === libraryPrefix);
+  } else if (action === "adminSaveDashboardTracking") {
+    invalidateReadCache(key => key === trackingKey);
+  } else if (action === "adminSaveRecord" || action === "adminDeleteRecord") {
+    const recordKey = `${divisionRecordsPrefix}${String(payload.section || "")}:${String(payload.hostGroup || "")}`;
+    invalidateReadCache(key => key === recordKey || (payload.section === "schedules" && key === trackingKey));
+  } else if (action === "adminSaveScheduleRecords") {
+    invalidateReadCache(key => key === `${divisionRecordsPrefix}schedules:ECO ID` || key === trackingKey);
+  } else if (action === "adminSaveDataBatch") {
+    invalidateReadCache(key => key.startsWith(divisionRecordsPrefix) || key === trackingKey);
+  } else {
+    clearReadCache();
+  }
 }
 
 function clearReadCache(preserveScheduleCache = false) {
