@@ -290,6 +290,38 @@ function getScheduleSessionEnd(group: ScheduleSessionGroup, year: number) {
   return end;
 }
 
+function getScheduleSessionStart(group: ScheduleSessionGroup, year: number) {
+  const startDate = parseRecordDate(group.date, year);
+  const startMinutes = scheduleTimeMinutes(group.startTime);
+  if (!startDate || startMinutes === null) return null;
+
+  const start = new Date(startDate);
+  start.setHours(Math.floor(startMinutes / 60), startMinutes % 60, 0, 0);
+  return start;
+}
+
+function getDashboardLiveCounts(groups: ScheduleSessionGroup[], now: Date, year: number) {
+  const brandStates = new Map<string, { active: boolean; finished: boolean }>();
+  groups.forEach(group => {
+    if (group.records.every(isScheduleCancelled) || !group.brand.trim()) return;
+    const start = getScheduleSessionStart(group, year);
+    const end = getScheduleSessionEnd(group, year);
+    if (!start || !end) return;
+
+    const key = `${platformFilterKey(group.platform)}|${brandFilterKey(group.brand)}`;
+    const state = brandStates.get(key) || { active: false, finished: false };
+    if (start.getTime() <= now.getTime() && now.getTime() < end.getTime()) state.active = true;
+    if (end.getTime() <= now.getTime()) state.finished = true;
+    brandStates.set(key, state);
+  });
+
+  const states = [...brandStates.values()];
+  return {
+    live: states.filter(state => state.active).length,
+    off: states.filter(state => !state.active && state.finished).length
+  };
+}
+
 function getScheduleHostNames(record: RecordItem) {
   const isEco = (record.values.pic || "").trim().toUpperCase() === "ECO";
   const host = isEco
@@ -593,6 +625,10 @@ function dateKey(date: Date) {
   return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
 }
 
+function scheduleMonthKey(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+}
+
 function getBackgroundAsset(value: string) {
   const raw = value.trim();
   if (!raw) return null;
@@ -739,8 +775,10 @@ export default function App() {
     ? ""
     : module === "hosts" ? activeAdminRole === "adminpng" ? "CPD ID" : hostGroup
       : module === "schedules" ? "ECO ID" : "";
+  const moduleScheduleMonth = module === "schedules" ? scheduleMonthKey(selectedDate) : undefined;
+  const dashboardScheduleMonth = scheduleMonthKey(now);
   const moduleCacheKey = adminSession
-    ? `records:${adminSession.username}:${division}:${module}:${effectiveHostGroup}`
+    ? `records:${adminSession.username}:${division}:${module}:${effectiveHostGroup}${moduleScheduleMonth ? `:${moduleScheduleMonth}` : ""}`
     : "";
   const cpdIdHostGroup = module === "hosts" && isCpdIdHostGroup(effectiveHostGroup);
   const canEditHost = !cpdIdHostGroup || activeAdminRole === "superadmin" || activeAdminRole === "admincpd";
@@ -775,7 +813,7 @@ export default function App() {
     if (screen !== "dashboard") return;
     const updateClock = () => setNow(new Date());
     updateClock();
-    const timer = window.setInterval(updateClock, 60_000);
+    const timer = window.setInterval(updateClock, 15_000);
     return () => window.clearInterval(timer);
   }, [screen]);
 
@@ -804,7 +842,7 @@ export default function App() {
       return () => { active = false; };
     }
     if (!adminSession) return;
-    const cacheKey = `records:${adminSession.username}:${division}:${module}:${effectiveHostGroup}`;
+    const cacheKey = moduleCacheKey;
     const cached = peekCachedRecords(cacheKey);
     if (cached) {
       setRecords(cached.map(record => ({
@@ -815,7 +853,7 @@ export default function App() {
       setRecords([]);
     }
     let active = true;
-    loadAdminBootstrap(division, module, effectiveHostGroup)
+    loadAdminBootstrap(division, module, effectiveHostGroup, moduleScheduleMonth)
       .then(bootstrap => {
         if (!active) return;
         if (bootstrap.error) {
@@ -853,7 +891,7 @@ export default function App() {
         }
       });
     return () => { active = false; };
-  }, [module, isDataModule, division, hostGroup, effectiveHostGroup, adminSession]);
+  }, [module, isDataModule, division, hostGroup, effectiveHostGroup, moduleScheduleMonth, adminSession]);
 
   useEffect(() => {
     if (!isDataModule || !isBackendEnabled || !adminSession) {
@@ -934,7 +972,8 @@ export default function App() {
       return () => { active = false; };
     }
     if (!adminSession) return;
-    const cached = peekCachedRecords(`records:${adminSession.username}:${division}:schedules:ECO ID`);
+    const dashboardCacheKey = `records:${adminSession.username}:${division}:schedules:ECO ID:${dashboardScheduleMonth}`;
+    const cached = peekCachedRecords(dashboardCacheKey);
     if (cached) {
       const schedules = cached.map(record => ({
       ...record,
@@ -944,10 +983,11 @@ export default function App() {
       setRecords(schedules);
       setDashboardLoading(false);
     } else {
+      setDashboardSchedules([]);
       setDashboardLoading(true);
     }
     let active = true;
-    loadAdminBootstrap(division, "dashboard")
+    loadAdminBootstrap(division, "dashboard", "ECO ID", dashboardScheduleMonth)
       .then(bootstrap => {
         if (active) {
           const schedules = (bootstrap.schedules || []).map(record => ({
@@ -965,7 +1005,7 @@ export default function App() {
         setToast(error instanceof Error ? error.message : "Không thể tải lịch.");
       });
     return () => { active = false; };
-  }, [screen, adminSession, division]);
+  }, [screen, adminSession, division, dashboardScheduleMonth]);
 
   useEffect(() => {
     if (screen !== "admin-users" || !isBackendEnabled || !adminSession) return;
@@ -1130,14 +1170,10 @@ export default function App() {
     const groupDate = parseRecordDate(group.date, todayYear);
     return Boolean(groupDate && dateKey(groupDate) === todayKey);
   }), [dashboardSchedules, todayYear, todayKey]);
-  const todayLiveCount = todaySessionGroups.filter(group => group.records.some(record =>
-    !isScheduleCancelled(record) && /đang live|live now/i.test(record.values.status || "")
-  )).length;
-  const todayOffCount = todaySessionGroups.filter(group => {
-    if (group.records.every(isScheduleCancelled)) return false;
-    const end = getScheduleSessionEnd(group, todayYear);
-    return Boolean(end && end.getTime() <= today.getTime());
-  }).length;
+  const todayLiveCounts = useMemo(
+    () => getDashboardLiveCounts(todaySessionGroups, today, todayYear),
+    [todaySessionGroups, today, todayYear]
+  );
   const screenTitle = isDataModule ? config.title
     : screen === "dashboard" ? "Tổng quan" : screen === "library" ? "Thư viện" : screen === "admin-users" ? "Tài khoản admin"
       : "Warning Checking";
@@ -1163,7 +1199,7 @@ export default function App() {
       if (session.role === "adminpng") setDivision("P&G");
       const activeDivision = session.role === "adminpng" ? "P&G" : session.role === "admincpd" ? "CPD" : division;
       const cachedSchedules = peekCachedRecords(
-        `records:${session.username}:${activeDivision}:schedules:ECO ID`
+        `records:${session.username}:${activeDivision}:schedules:ECO ID:${dashboardScheduleMonth}`
       );
       setRecords(cachedSchedules?.map(record => ({
         ...record,
@@ -1187,7 +1223,7 @@ export default function App() {
     if (!isDataModule) return;
     setCacheRefreshWarning(false);
     try {
-      const refreshed = await listRecords(module, division, effectiveHostGroup, true);
+      const refreshed = await listRecords(module, division, effectiveHostGroup, true, moduleScheduleMonth);
       setRecords(refreshed);
       if (module === "schedules" && division === "CPD") {
         const ecoHosts = await listRecords("hosts", division, "ECO ID", true);
@@ -1582,7 +1618,7 @@ export default function App() {
       if (uploadedKeys.length) {
         setUploadStage("Đang xác nhận dữ liệu đã cập nhật");
         try {
-          const updatedRecords = await listRecords(module, division, effectiveHostGroup, true);
+          const updatedRecords = await listRecords(module, division, effectiveHostGroup, true, moduleScheduleMonth);
           setRecords(updatedRecords);
           setCacheRevision(revision => revision + 1);
         } catch (error) {
@@ -2029,8 +2065,8 @@ export default function App() {
             </section>
             <section className="operations-stats" aria-label="Tình hình lịch hôm nay">
               <article><span>Tổng phiên live</span><b>{dashboardLoading ? "—" : todaySessionGroups.length}</b></article>
-              <article><span>Đang live</span><b>{dashboardLoading ? "—" : todayLiveCount}</b></article>
-              <article><span>Live đã off</span><b>{dashboardLoading ? "—" : todayOffCount}</b></article>
+              <article><span>Đang live</span><b>{dashboardLoading ? "—" : todayLiveCounts.live}</b></article>
+              <article><span>Live đã off</span><b>{dashboardLoading ? "—" : todayLiveCounts.off}</b></article>
             </section>
             <section className="dashboard-modules" aria-label="Tất cả phân hệ">
               <h2>Tất cả chức năng</h2>

@@ -266,10 +266,14 @@ export async function loginAdmin(username: string, password: string): Promise<Lo
 export async function loadAdminBootstrap(
   division: "CPD" | "P&G",
   section: ModuleKey | "dashboard" | "all" = "all",
-  hostGroup = "ECO ID"
+  hostGroup = "ECO ID",
+  scheduleMonth?: string,
+  forceRefresh = false
 ): Promise<AdminBootstrapData> {
   const session = requireSession();
-  const key = JSON.stringify([session.username, division, section, hostGroup]);
+  const key = JSON.stringify([session.username, division, section, hostGroup, scheduleMonth || ""]);
+  const scheduleCacheKey = `records:${session.username}:${division}:schedules:ECO ID${scheduleMonth ? `:${scheduleMonth}` : ""}`;
+  const ecoHostsCacheKey = `records:${session.username}:${division}:hosts:ECO ID`;
   const cachedBootstrap: AdminBootstrapData = { division };
   const isAll = section === "all";
   const needsSchedules = isAll || section === "dashboard" || section === "schedules";
@@ -284,8 +288,15 @@ export async function loadAdminBootstrap(
   const requiredCacheValues: Array<RecordItem[] | undefined> = [];
   const readCached = (module: ModuleKey, group = "") =>
     peekCachedRecords(`records:${session.username}:${division}:${module}:${group}`);
+  if (forceRefresh) {
+    const keysToRefresh = [
+      ...(needsSchedules ? [scheduleCacheKey] : []),
+      ...(needsEcoHosts ? [ecoHostsCacheKey] : [])
+    ];
+    invalidateReadCache(cacheKey => keysToRefresh.indexOf(cacheKey) >= 0);
+  }
   if (needsSchedules) {
-    cachedBootstrap.schedules = readCached("schedules", "ECO ID");
+    cachedBootstrap.schedules = peekCachedRecords(scheduleCacheKey);
     requiredCacheValues.push(cachedBootstrap.schedules);
   }
   if (needsBackgrounds) {
@@ -318,11 +329,12 @@ export async function loadAdminBootstrap(
     token: session.token,
     division,
     section,
-    hostGroup
+    hostGroup,
+    scheduleMonth
   }).then(result => {
     const bootstrap = sanitizeBootstrapData(result);
     if (inFlightBootstrap.get(key) === request) {
-      if (bootstrap.schedules) cacheReadValue(`records:${session.username}:${division}:schedules:ECO ID`, bootstrap.schedules);
+      if (bootstrap.schedules) cacheReadValue(scheduleCacheKey, bootstrap.schedules);
       if (bootstrap.backgrounds) cacheReadValue(`records:${session.username}:${division}:backgrounds:`, bootstrap.backgrounds);
       if (bootstrap.titles) cacheReadValue(`records:${session.username}:${division}:titles:`, bootstrap.titles);
       if (bootstrap.hostsEco) cacheReadValue(`records:${session.username}:${division}:hosts:ECO ID`, bootstrap.hostsEco);
@@ -348,17 +360,20 @@ export async function listBackendRecords(
   module: ModuleKey,
   division: "CPD" | "P&G",
   hostGroup: string,
-  forceRefresh = false
+  forceRefresh = false,
+  scheduleMonth?: string
 ): Promise<RecordItem[]> {
   const session = requireSession();
+  const cacheKey = `records:${session.username}:${division}:${module}:${hostGroup}${module === "schedules" && scheduleMonth ? `:${scheduleMonth}` : ""}`;
   return readThroughCache<RecordItem[]>(
-    `records:${session.username}:${division}:${module}:${hostGroup}`,
+    cacheKey,
     async () => {
       const result = await callBackend<unknown>("adminListRecords", {
         token: session.token,
         section: module,
         hostGroup,
-        division
+        division,
+        scheduleMonth
       });
       return normalizeRecordList(result, `records.${module}`);
     },
@@ -731,9 +746,12 @@ function invalidateReadCache(predicate: (key: string) => boolean) {
   [...inFlightReads.keys()].filter(predicate).forEach(key => inFlightReads.delete(key));
   [...inFlightBootstrap.keys()].forEach(key => {
     try {
-      const [username, division] = JSON.parse(key) as [string, string];
+      const parsedKey = JSON.parse(key) as [string, string, string, string, string?];
+      const username = parsedKey[0];
+      const division = parsedKey[1];
+      const scheduleMonth = parsedKey[4];
       const bootstrapKeys = [
-        `records:${username}:${division}:schedules:ECO ID`,
+        `records:${username}:${division}:schedules:ECO ID${scheduleMonth ? `:${scheduleMonth}` : ""}`,
         `records:${username}:${division}:backgrounds:`,
         `records:${username}:${division}:titles:`,
         `records:${username}:${division}:hosts:ECO ID`,
@@ -775,9 +793,14 @@ function invalidateAfterMutation(action: string, payload: Record<string, unknown
     invalidateReadCache(key => key === trackingKey);
   } else if (action === "adminSaveRecord" || action === "adminDeleteRecord") {
     const recordKey = `${divisionRecordsPrefix}${String(payload.section || "")}:${String(payload.hostGroup || "")}`;
-    invalidateReadCache(key => key === recordKey || (payload.section === "schedules" && key === trackingKey));
+    invalidateReadCache(key =>
+      key === recordKey ||
+      (payload.section === "schedules" && key.startsWith(`${recordKey}:`)) ||
+      (payload.section === "schedules" && key === trackingKey)
+    );
   } else if (action === "adminSaveScheduleRecords") {
-    invalidateReadCache(key => key === `${divisionRecordsPrefix}schedules:ECO ID` || key === trackingKey);
+    const scheduleCachePrefix = `${divisionRecordsPrefix}schedules:ECO ID`;
+    invalidateReadCache(key => key.startsWith(scheduleCachePrefix) || key === trackingKey);
   } else if (action === "adminSaveDataBatch") {
     invalidateReadCache(key => key.startsWith(divisionRecordsPrefix) || key === trackingKey);
   } else {

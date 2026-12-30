@@ -119,8 +119,14 @@ const equipmentSettingsByDivision: Record<Division, RecordItem[]> = {
 
 const wait = (ms = 180) => new Promise(resolve => setTimeout(resolve, ms));
 
-export async function listRecords(module: ModuleKey, division: Division = "CPD", hostGroup = "ECO ID", forceRefresh = false): Promise<RecordItem[]> {
-  if (isBackendEnabled) return listBackendRecords(module, division, hostGroup, forceRefresh);
+export async function listRecords(
+  module: ModuleKey,
+  division: Division = "CPD",
+  hostGroup = "ECO ID",
+  forceRefresh = false,
+  scheduleMonth?: string
+): Promise<RecordItem[]> {
+  if (isBackendEnabled) return listBackendRecords(module, division, hostGroup, forceRefresh, scheduleMonth);
   if (module === "equipment" && hostGroup === "THONG_SO") {
     return structuredClone(equipmentSettingsByDivision[division]);
   }

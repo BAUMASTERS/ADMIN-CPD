@@ -1,12 +1,13 @@
-function adminListRecords(token, section, hostGroup, division) {
+function adminListRecords(token, section, hostGroup, division, scheduleMonth) {
   const requester = requireAdminAccess_(token);
   const readOnlyCpdIdAccess = requester.role === 'adminpng' &&
     String(division || '').trim().toUpperCase() === 'P&G' &&
     section === 'hosts' && isCpdIdHostGroup_(hostGroup);
   if (!readOnlyCpdIdAccess) requireAdminDivisionAccess_(token, division);
   if (section === 'schedules') {
+    const monthKey = scheduleMonth ? normalizeScheduleMonth_(scheduleMonth) : '';
     return getScheduleSourcesForDivision_(division)
-      .reduce((records, source) => records.concat(listScheduleRecordsFromSheet_(source)), []);
+      .reduce((records, source) => records.concat(listScheduleRecordsFromSheet_(source, monthKey)), []);
   }
   if (section === 'equipment') {
     return hostGroup === 'THONG_SO'
@@ -205,7 +206,7 @@ function adminListRecordsFromSpreadsheet_(spreadsheet, section, hostGroup) {
   throw new Error('Loại dữ liệu không được hỗ trợ.');
 }
 
-function adminBootstrapData(token, division, section, hostGroup) {
+function adminBootstrapData(token, division, section, hostGroup, scheduleMonth) {
   const requestedSection = section || 'all';
   const requester = requireAdminAccess_(token);
   const readOnlyCpdIdAccess = requester.role === 'adminpng' &&
@@ -222,10 +223,11 @@ function adminBootstrapData(token, division, section, hostGroup) {
     (requestedSection === 'hosts' && hostGroup === 'ECO ID');
   const includeBasHosts = includeAll || includeTitles ||
     (requestedSection === 'hosts' && hostGroup !== 'ECO ID');
+  const monthKey = scheduleMonth ? normalizeScheduleMonth_(scheduleMonth) : '';
   const result = { division: division };
   if (includeSchedules) {
     result.schedules = getScheduleSourcesForDivision_(division)
-      .reduce((records, source) => records.concat(listScheduleRecordsFromSheet_(source)), []);
+      .reduce((records, source) => records.concat(listScheduleRecordsFromSheet_(source, monthKey)), []);
   }
   if (includeEquipment) result.equipment = adminListEquipmentRecords_(division);
   if (division === 'P&G') {
@@ -248,34 +250,115 @@ function adminBootstrapData(token, division, section, hostGroup) {
   return result;
 }
 
-function listScheduleRecordsFromSheet_(source) {
+function listScheduleRecordsFromSheet_(source, scheduleMonth) {
   const sheet = source.sheet;
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return [];
   const columnIndexes = getScheduleColumnIndexes_(sheet, source.id);
   const width = Math.max(sheet.getLastColumn(), 20);
-  const range = sheet.getRange(2, 1, lastRow - 1, width);
-  const displayRows = range.getDisplayValues();
-  const rawRows = range.getValues();
   const timeZone = sheet.getParent().getSpreadsheetTimeZone();
-  return displayRows
-    .map((row, index) => {
-      const values = {};
-      Object.keys(columnIndexes).forEach(key => {
-        values[key] = row[columnIndexes[key]] || '';
-      });
-      const rawDate = rawRows[index][columnIndexes.date];
-      if (rawDate instanceof Date && !isNaN(rawDate.getTime())) {
-        values.date = Utilities.formatDate(rawDate, timeZone, 'yyyy-MM-dd');
-      }
-      return {
-        rowNumber: index + 2,
+  const records = [];
+  const appendRecord = function(row, rowOffset, rawDate) {
+    const values = {};
+    Object.keys(columnIndexes).forEach(key => {
+      values[key] = row[columnIndexes[key]] || '';
+    });
+    if (rawDate instanceof Date && !isNaN(rawDate.getTime())) {
+      values.date = Utilities.formatDate(rawDate, timeZone, 'yyyy-MM-dd');
+    }
+    if (Object.keys(values).some(key => values[key] !== '')) {
+      records.push({
+        rowNumber: rowOffset + 2,
         sourceId: source.id,
         version: getScheduleRowVersion_(source.id, row),
         values: values
-      };
-    })
-    .filter(record => Object.keys(record.values).some(key => record.values[key] !== ''));
+      });
+    }
+  };
+
+  if (!scheduleMonth) {
+    const range = sheet.getRange(2, 1, lastRow - 1, width);
+    const displayRows = range.getDisplayValues();
+    const rawRows = range.getValues();
+    displayRows.forEach((row, index) => appendRecord(row, index, rawRows[index][columnIndexes.date]));
+    return records;
+  }
+
+  const dateRange = sheet.getRange(2, columnIndexes.date + 1, lastRow - 1, 1);
+  const displayedDates = dateRange.getDisplayValues();
+  const rawDates = dateRange.getValues();
+  const matchingOffsets = [];
+  displayedDates.forEach((row, index) => {
+    if (scheduleRecordMonthKey_(row[0], rawDates[index][0], scheduleMonth, timeZone) === scheduleMonth) {
+      matchingOffsets.push(index);
+    }
+  });
+  if (!matchingOffsets.length) return records;
+
+  let cursor = 0;
+  while (cursor < matchingOffsets.length) {
+    const firstOffset = matchingOffsets[cursor];
+    let lastOffset = firstOffset;
+    cursor++;
+    while (cursor < matchingOffsets.length && matchingOffsets[cursor] === lastOffset + 1) {
+      lastOffset = matchingOffsets[cursor];
+      cursor++;
+    }
+    const rows = sheet.getRange(2 + firstOffset, 1, lastOffset - firstOffset + 1, width).getDisplayValues();
+    rows.forEach((row, index) => {
+      const rowOffset = firstOffset + index;
+      appendRecord(row, rowOffset, rawDates[rowOffset][0]);
+    });
+  }
+  return records;
+}
+
+function normalizeScheduleMonth_(value) {
+  const match = String(value || '').trim().match(/^(\d{4})-(\d{2})$/);
+  const month = match ? Number(match[2]) : 0;
+  if (!match || month < 1 || month > 12) {
+    throw new Error('Tháng lịch không hợp lệ. Dùng định dạng YYYY-MM.');
+  }
+  return match[1] + '-' + match[2];
+}
+
+function scheduleRecordMonthKey_(displayValue, rawValue, fallbackMonth, timeZone) {
+  if (rawValue instanceof Date && !isNaN(rawValue.getTime())) {
+    return Utilities.formatDate(rawValue, timeZone, 'yyyy-MM');
+  }
+
+  const text = String(displayValue || rawValue || '').trim();
+  const iso = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  const localized = text.match(/^(\d{1,2})[/. -](\d{1,2})(?:[/. -](\d{2,4}))?/);
+  let year;
+  let month;
+  let day;
+  if (iso) {
+    year = Number(iso[1]);
+    month = Number(iso[2]);
+    day = Number(iso[3]);
+  } else if (localized) {
+    const first = Number(localized[1]);
+    const second = Number(localized[2]);
+    if (first <= 12 && second > 12) {
+      month = first;
+      day = second;
+    } else {
+      day = first;
+      month = second;
+    }
+    year = localized[3]
+      ? Number(localized[3].length === 2 ? '20' + localized[3] : localized[3])
+      : Number(fallbackMonth.slice(0, 4));
+  } else {
+    return '';
+  }
+
+  const parsed = new Date(year, month - 1, day);
+  if (parsed.getFullYear() !== year || parsed.getMonth() !== month - 1 || parsed.getDate() !== day) {
+    return '';
+  }
+  return year + '-' + String(month).padStart(2, '0');
 }
 
 function adminSaveRecord(token, section, hostGroup, record, division) {
