@@ -712,18 +712,14 @@ export default function App() {
   const [maxHostCodeLength, setMaxHostCodeLength] = useState(6);
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [now, setNow] = useState(() => new Date());
-  const [library, setLibrary] = useState<LibraryItem[]>(() => isBackendEnabled ? [] : initialLibrary);
-  const [libraryLoading, setLibraryLoading] = useState(() => isBackendEnabled);
-  const [libraryLoadError, setLibraryLoadError] = useState("");
+  const [library, setLibrary] = useState(initialLibrary);
   const [libraryFilter, setLibraryFilter] = useState<"all" | Division>("all");
   const [libraryModal, setLibraryModal] = useState(false);
   const [librarySaving, setLibrarySaving] = useState(false);
   const [editingLibraryId, setEditingLibraryId] = useState<string | undefined>();
   const [libraryDraft, setLibraryDraft] = useState({ name: "", description: "", url: "" });
   const [demoRole, setDemoRole] = useState<AdminRole>("admincpd");
-  const [accounts, setAccounts] = useState<AdminAccount[]>(() => isBackendEnabled ? [] : initialAccounts);
-  const [accountsLoading, setAccountsLoading] = useState(() => isBackendEnabled);
-  const [accountsLoadError, setAccountsLoadError] = useState("");
+  const [accounts, setAccounts] = useState(initialAccounts);
   const [accountModal, setAccountModal] = useState(false);
   const [accountModalMode, setAccountModalMode] = useState<"create" | "edit" | "profile">("create");
   const [accountDraft, setAccountDraft] = useState<AdminAccountDraft>({
@@ -972,36 +968,19 @@ export default function App() {
   }, [screen, adminSession, division]);
 
   useEffect(() => {
-    if (screen !== "admin-users") return;
-    if (!isBackendEnabled || !adminSession) {
-      setAccountsLoading(false);
-      return;
-    }
+    if (screen !== "admin-users" || !isBackendEnabled || !adminSession) return;
     let active = true;
-    setAccountsLoading(true);
-    setAccountsLoadError("");
     listAdminAccounts()
       .then(result => { if (active) setAccounts(result); })
       .catch(error => {
-        if (active) {
-          setAccountsLoadError(error instanceof Error ? error.message : "Không thể tải danh sách tài khoản.");
-          setToastTone("error");
-          setToast(error instanceof Error ? error.message : "Không thể tải danh sách tài khoản.");
-        }
-      })
-      .finally(() => { if (active) setAccountsLoading(false); });
+        if (active) setToast(error instanceof Error ? error.message : "Không thể tải danh sách tài khoản.");
+      });
     return () => { active = false; };
   }, [screen, adminSession]);
 
   useEffect(() => {
-    if (screen !== "library") return;
-    if (!isBackendEnabled || !adminSession) {
-      setLibraryLoading(false);
-      return;
-    }
+    if (screen !== "library" || !isBackendEnabled || !adminSession) return;
     let active = true;
-    setLibraryLoading(true);
-    setLibraryLoadError("");
     listAdminLibrary()
       .then(result => {
         if (!active) return;
@@ -1018,12 +997,10 @@ export default function App() {
       })
       .catch(error => {
         if (active) {
-          setLibraryLoadError(error instanceof Error ? error.message : "Không thể tải thư viện.");
           setToastTone("error");
           setToast(error instanceof Error ? error.message : "Không thể tải thư viện.");
         }
-      })
-      .finally(() => { if (active) setLibraryLoading(false); });
+      });
     return () => { active = false; };
   }, [screen, adminSession]);
 
@@ -2306,11 +2283,7 @@ export default function App() {
                 <td>{item.url ? <a className="library-open-link" href={item.url} target="_blank" rel="noreferrer">Mở sheet<ExternalLink size={14}/></a> : "—"}</td>
                 {canManageLibraryDivision(item.division) && <td><div className="row-actions"><button aria-label={`Sửa ${item.name}`} onClick={() => openLibraryEdit(item)}><Pencil size={15}/></button><button aria-label={`Xóa ${item.name}`} onClick={() => void removeLibraryItem(item)}><Trash2 size={15}/></button></div></td>}
               </tr>)}</tbody>
-            </table>{!visibleLibrary.length && <div className="empty-state" role={libraryLoadError ? "alert" : "status"}>{libraryLoading
-              ? <><LoaderCircle className="upload-spinner" size={22}/><b>Đang tải thư viện...</b></>
-              : libraryLoadError
-                ? <><AlertCircle size={25}/><b>Không thể tải thư viện</b><span>{libraryLoadError}</span></>
-                : <><Database size={25}/><b>Chưa có sheet trong thư viện</b></>}</div>}</div>
+            </table>{!visibleLibrary.length && <div className="empty-state"><Database size={25}/><b>Chưa có sheet trong thư viện</b></div>}</div>
           </section>}
 
           {screen === "warning-checking" && <section className="future-panel">
@@ -2321,25 +2294,19 @@ export default function App() {
 
           {screen === "admin-users" && <section className="data-panel">
             {canManageLibrary ? <>
-              <div className="panel-heading"><div><h2>Danh sách tài khoản</h2><p>{accountsLoading ? "Đang tải..." : `${accounts.length} tài khoản`}</p></div><div className="account-heading-actions"><span className="permission-note"><ShieldCheck size={14}/> Superadmin</span><button className="create-button" onClick={openAccountCreate}><Plus size={15}/> Thêm tài khoản</button></div></div>
-              <div className="account-list">{accountsLoading
-                ? <div className="empty-state" role="status"><LoaderCircle className="upload-spinner" size={22}/><b>Đang tải tài khoản...</b></div>
-                : accounts.length ? accounts.map(account => <article className="account-row" key={account.username}>
+              <div className="panel-heading"><div><h2>Danh sách tài khoản</h2><p>{accounts.length} tài khoản</p></div><div className="account-heading-actions"><span className="permission-note"><ShieldCheck size={14}/> Superadmin</span><button className="create-button" onClick={openAccountCreate}><Plus size={15}/> Thêm tài khoản</button></div></div>
+              <div className="account-list">{accounts.map(account => <article className="account-row" key={account.username}>
                 <span className="profile-avatar">{account.avatar ? <img className="account-avatar-image" src={account.avatar} alt=""/> : (account.name || account.username).slice(0, 2).toUpperCase()}</span>
                 <span className="account-details"><b>{account.name || account.username}</b><small>{account.username} · {getRoleLabel(account.role)}</small></span>
                 <span className={`status ${!account.provisioned ? "status-amber" : account.active ? "status-green" : "status-red"}`}>{!account.provisioned ? "Chưa cấp mật khẩu" : account.active ? "Đang hoạt động" : "Đã khóa"}</span>
                 <div className="account-actions"><button className="outline-button account-toggle" onClick={() => openAccountEdit(account)} aria-label={`Sửa ${account.username}`}><Pencil size={14}/><span>Sửa</span></button><button className="outline-button account-toggle" disabled={account.role === "superadmin" || !account.provisioned} onClick={() => void toggleAdminAccount(account)}>{account.active ? "Khóa" : "Mở khóa"}</button><button className="outline-button account-delete" onClick={() => void removeAdminAccount(account)} aria-label={`Xóa ${account.username}`}><Trash2 size={14}/></button></div>
-              </article>) : <div className="empty-state" role={accountsLoadError ? "alert" : "status"}>{accountsLoadError
-                  ? <><AlertCircle size={25}/><b>Không thể tải danh sách tài khoản</b><span>{accountsLoadError}</span></>
-                  : <><Database size={25}/><b>Chưa có tài khoản</b></>}</div>}</div>
+              </article>)}</div>
             </> : <>
               <div className="panel-heading"><div><h2>Hồ sơ của tôi</h2><p>Chỉ bạn mới xem được thông tin tài khoản này.</p></div><button className="create-button" onClick={openOwnProfile}><Pencil size={15}/> Sửa mật khẩu / avatar</button></div>
-              {accountsLoading ? <div className="empty-state" role="status"><LoaderCircle className="upload-spinner" size={22}/><b>Đang tải hồ sơ...</b></div> : ownAccount ? <article className="own-account-card" key={ownAccount.username}>
+              {ownAccount && <article className="own-account-card" key={ownAccount.username}>
                 <span className="profile-avatar own-account-avatar">{ownAccount.avatar ? <img className="account-avatar-image" src={ownAccount.avatar} alt=""/> : (ownAccount.name || ownAccount.username).slice(0, 2).toUpperCase()}</span>
                 <div><h3>{ownAccount.name || ownAccount.username}</h3><p>{ownAccount.username}</p><span className="status status-blue">{getRoleLabel(ownAccount.role)}</span></div>
-              </article> : <div className="empty-state" role={accountsLoadError ? "alert" : "status"}>{accountsLoadError
-                ? <><AlertCircle size={25}/><b>Không thể tải hồ sơ</b><span>{accountsLoadError}</span></>
-                : <><Database size={25}/><b>Không tìm thấy hồ sơ tài khoản</b></>}</div>}
+              </article>}
             </>}
           </section>}
 
