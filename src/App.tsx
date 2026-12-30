@@ -1877,11 +1877,15 @@ export default function App() {
               </section>
             ) : (
               <section className="data-panel">
-                <div className="panel-heading"><div><h2>{module === "titles" ? "Mẫu tiêu đề theo thương hiệu" : `Danh sách ${config.singular}`}</h2>
-                </div>
-                  <div className="filters"><label className="table-search"><Search size={16}/><input placeholder="Tìm trong danh sách..." value={query} onChange={event => setQuery(event.target.value)}/></label>
+                <div className={`panel-heading ${module === "hosts" ? "host-directory-toolbar" : ""}`}>
+                  {module === "hosts" ? <div className="host-directory-intro">
+                    <span className="host-directory-icon"><Users size={19}/></span>
+                    <div><h2>Danh bạ host</h2><p>Tra cứu nhanh tên và mã host đang sử dụng</p></div>
+                  </div> : <div><h2>{module === "titles" ? "Mẫu tiêu đề theo thương hiệu" : `Danh sách ${config.singular}`}</h2></div>}
+                  <div className="filters">
+                    <label className="table-search"><Search size={16}/><input placeholder={module === "hosts" ? "Tìm tên hoặc mã host..." : "Tìm trong danh sách..."} value={query} onChange={event => setQuery(event.target.value)}/></label>
                     {module === "titles" && <><label className="select-wrap"><select aria-label="Lọc title theo sàn" value={filterPlatform} onChange={event => setFilterPlatform(event.target.value)}><option value="all">Tất cả sàn</option><option value="TTS">TTS</option><option value="SHP">SHP</option></select><ChevronDown size={15}/></label><label className="select-wrap"><select aria-label="Lọc title theo brand" value={filterBrand} onChange={event => setFilterBrand(event.target.value)}><option value="all">Tất cả brand</option>{recordBrands.map(brand => <option key={brand} value={brand}>{brand}</option>)}</select><ChevronDown size={15}/></label></>}
-                    {module === "hosts" && <label className="select-wrap"><select value={hostGroup} onChange={event => setHostGroup(event.target.value)}><option>ECO ID</option><option>CPD ID</option></select><ChevronDown size={15}/></label>}
+                    {module === "hosts" && <label className="select-wrap host-group-select"><select aria-label="Chọn nhóm mã host" value={hostGroup} onChange={event => setHostGroup(event.target.value)}><option>ECO ID</option><option>CPD ID</option></select><ChevronDown size={15}/></label>}
                   </div>
                 </div>
                 {module === "equipment" ? selectedEquipment ? (
@@ -1957,6 +1961,60 @@ export default function App() {
                     })}
                     {!filtered.length && <div className="empty-state"><Database size={25}/><b>Không có phòng</b><span>Thử từ khóa khác hoặc thêm phòng mới.</span></div>}
                   </div>
+                ) : module === "hosts" ? (
+                  <div className="host-directory">
+                    <div className="host-directory-overview">
+                      <div className="host-overview-copy">
+                        <span className="host-overview-kicker">{division} · DANH BẠ VẬN HÀNH</span>
+                        <h3>Mã host, tra cứu thật nhanh</h3>
+                        <p>Chọn đúng nhóm mã để gán host vào lịch livestream.</p>
+                      </div>
+                      <div className="host-overview-metric">
+                        <span className="host-overview-metric-icon"><Users size={17}/></span>
+                        <span><small>ĐANG HIỂN THỊ</small><b>{filtered.length}<i> / {records.length}</i></b></span>
+                      </div>
+                      <div className="host-overview-metric host-overview-group">
+                        <span className="host-overview-metric-icon"><ShieldCheck size={17}/></span>
+                        <span><small>NHÓM MÃ</small><b>{hostGroup}</b></span>
+                      </div>
+                    </div>
+                    <div className="host-directory-list-heading">
+                      <div><h3>Danh sách host</h3><span>{filtered.length} kết quả</span></div>
+                      <span className="host-directory-list-label"><span/> {hostGroup === "ECO ID" ? "Nhóm mã ECO" : "Nhóm mã CPD"}</span>
+                    </div>
+                    {filtered.length ? <div className="host-directory-grid">
+                      {filtered.map((record, index) => {
+                        const name = record.values.name?.trim() || "Chưa đặt tên";
+                        const code = record.values.hostCode?.trim() || "Chưa có mã";
+                        const initials = name.split(/\s+/).slice(-2).map(part => part.charAt(0)).join("").toUpperCase();
+                        const hasDraft = Object.values(recordDrafts).some(draft =>
+                          draft.division === division &&
+                          draft.module === "hosts" &&
+                          draft.hostGroup === effectiveHostGroup &&
+                          draft.record.id === record.id
+                        );
+                        return <article className={`host-directory-card ${hasDraft ? "has-draft" : ""}`} key={record.id}>
+                          <div className="host-card-topline">
+                            <span className="host-card-index">{String(index + 1).padStart(2, "0")}</span>
+                            <span className="host-card-division">{division} <i/> {hostGroup}</span>
+                            {hasDraft && <span className="host-card-draft">Chờ tải lên</span>}
+                          </div>
+                          <div className="host-card-person">
+                            <span className="host-card-avatar">{initials || "H"}</span>
+                            <div><h4>{name}</h4><span>Nhân sự livestream</span></div>
+                          </div>
+                          <div className="host-card-code">
+                            <span><small>MÃ HOST</small><b>{code}</b></span>
+                            <span className="host-card-code-mark"><Database size={15}/></span>
+                          </div>
+                          <div className="host-card-actions">
+                            <button type="button" className="host-edit-action" onClick={() => void openEdit(record)} aria-label={`Sửa ${name}`}><Pencil size={14}/> Chỉnh sửa</button>
+                            {canDelete && <button type="button" className="host-delete-action" onClick={() => void handleDelete(record)} aria-label={`Xóa ${name}`} title="Xóa host"><Trash2 size={15}/></button>}
+                          </div>
+                        </article>;
+                      })}
+                    </div> : <div className="empty-state"><Database size={25}/><b>Không tìm thấy mã host</b><span>Thử từ khóa khác hoặc tạo mã host mới.</span></div>}
+                  </div>
                 ) : <>
                 <div className="desktop-table-wrap"><table className="data-table">
                   <thead><tr>{config.columns.map(column => <th key={column.key}>{column.label}</th>)}{module !== "titles" && <th>Thao tác</th>}</tr></thead>
@@ -1970,14 +2028,14 @@ export default function App() {
                   </tr>)}</tbody>
                 </table>{!filtered.length && <div className="empty-state"><Database size={25}/><b>Không có dữ liệu</b><span>{canCreate ? "Thử từ khóa khác hoặc tạo mã host mới." : "Thử thay đổi từ khóa tìm kiếm."}</span></div>}</div>
                 <div className="mobile-record-list">{filtered.map(record => <article className="record-card" key={record.id}>
-                  <div className="record-card-top"><div><span className="record-overline">{module === "hosts" ? record.values.hostCode : record.values.platform}</span><h3>{record.values.brand || record.values.room || record.values.name}</h3></div></div>
+                  <div className="record-card-top"><div><span className="record-overline">{record.values.platform}</span><h3>{record.values.brand || record.values.room || record.values.name}</h3></div></div>
                   <div className="record-details">{config.columns.slice(1).map(column => <div key={column.key}><small>{column.label}</small>{column.key === "flags" ? <div className="title-flag-toggles">{TITLE_FLAG_FIELDS.map(([field, label]) => <button type="button" key={field} className={`title-flag-toggle ${({...record.values, ...recordDrafts[recordDraftKey(division, "titles", record)]?.values})[field] === "1" ? "active" : ""}`} aria-pressed={({...record.values, ...recordDrafts[recordDraftKey(division, "titles", record)]?.values})[field] === "1"} onClick={() => toggleTitleFlag(record, field)}>{label}</button>)}</div> : module === "titles" && column.key === "title" ? <textarea className="inline-title-input" aria-label={`Sửa title ${record.values.brand || ""}`} value={({...record.values, ...recordDrafts[recordDraftKey(division, "titles", record)]?.values}).title || ""} onChange={event => updateTitleText(record, event.target.value)}/> : <span>{getDisplayValue(module, record, column.key)}</span>}</div>)}</div>
                   <div className="record-card-actions">{module !== "titles" && <button onClick={() => openEdit(record)}><Pencil size={15}/> Chỉnh sửa</button>}{canDelete && <button className="danger-action" onClick={() => handleDelete(record)}><Trash2 size={15}/> Xóa</button>}</div>
                 </article>)}</div>
                 </>}
                 <div className="panel-footer"><span>Hiển thị {filtered.length} / {records.length} bản ghi</span></div>
                 {module === "titles" && <div className="asset-notice"><LockKeyhole size={15}/> Title chỉ được sửa nội dung và thành phần ghép. Không thể thêm/xóa; sàn và thương hiệu được khóa.</div>}
-                {module === "hosts" && <div className="asset-notice"><ShieldCheck size={15}/> Danh sách mã host đang xem: {hostGroup === "ECO ID" ? "ECO" : "BAS"}.</div>}
+                {module === "hosts" && <div className="asset-notice"><ShieldCheck size={15}/> Thay đổi host được lưu nháp; chọn Upload data để áp dụng lên dữ liệu.</div>}
                 {module === "equipment" && <div className="asset-notice"><HardDrive size={15}/> Danh sách thiết bị được lưu theo A:Z trong tab THIET_BI; thông số chi tiết mở theo từng phòng từ THONG_SO.</div>}
               </section>
             )}
