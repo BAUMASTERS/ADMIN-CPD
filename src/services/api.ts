@@ -68,8 +68,50 @@ const SCHEDULE_STORAGE_KEY_PATTERN = /^force-shadow-read-cache:records:[^:]+:(?:
 const readCache = new Map<string, { createdAt: number; expiresAt: number; value: unknown }>();
 const inFlightReads = new Map<string, Promise<unknown>>();
 const inFlightBootstrap = new Map<string, Promise<AdminBootstrapData>>();
+const SCHEDULE_PREFETCH_DAYS_BEFORE = 1;
+const SCHEDULE_PREFETCH_DAYS_AFTER = 7;
 
 export const isBackendEnabled = API_BASE_URL.length > 0;
+
+function getScheduleDateWindow(scheduleDate: string) {
+  const match = scheduleDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) throw new Error("Ngày lịch không hợp lệ.");
+  const center = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  if (center.toISOString().slice(0, 10) !== scheduleDate) throw new Error("Ngày lịch không hợp lệ.");
+  const shift = (days: number) => {
+    const date = new Date(center);
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+  };
+  return {
+    start: shift(-SCHEDULE_PREFETCH_DAYS_BEFORE),
+    end: shift(SCHEDULE_PREFETCH_DAYS_AFTER)
+  };
+}
+
+function cacheScheduleWindowRecords(
+  records: RecordItem[],
+  username: string,
+  division: "CPD" | "P&G",
+  selectedDate: string
+) {
+  const window = getScheduleDateWindow(selectedDate);
+  const dailyRecords = new Map<string, RecordItem[]>();
+  const start = new Date(`${window.start}T00:00:00.000Z`);
+  const end = new Date(`${window.end}T00:00:00.000Z`);
+  for (const date = new Date(start); date <= end; date.setUTCDate(date.getUTCDate() + 1)) {
+    dailyRecords.set(date.toISOString().slice(0, 10), []);
+  }
+  records.forEach(record => {
+    const date = record.values.date?.match(/^\d{4}-\d{2}-\d{2}$/)?.[0];
+    const day = date ? dailyRecords.get(date) : undefined;
+    if (day) day.push(record);
+  });
+  dailyRecords.forEach((dayRecords, date) => {
+    cacheReadValue(`records:${username}:${division}:schedules:ECO ID:${date}`, dayRecords);
+  });
+  return dailyRecords.get(selectedDate) || [];
+}
 
 function sanitizeRecordList(value: unknown, source: string) {
   if (!Array.isArray(value)) throw new Error(`${source} did not return a record list.`);
@@ -272,7 +314,9 @@ export async function loadAdminBootstrap(
 ): Promise<AdminBootstrapData> {
   const session = requireSession();
   const key = JSON.stringify([session.username, division, section, hostGroup, scheduleDate || ""]);
-  const scheduleCacheKey = `records:${session.username}:${division}:schedules:ECO ID${scheduleDate ? `:${scheduleDate}` : ""}`;
+  const schedulePrefix = `records:${session.username}:${division}:schedules:ECO ID`;
+  const scheduleCacheKey = `${schedulePrefix}${scheduleDate ? `:${scheduleDate}` : ""}`;
+  const scheduleWindow = scheduleDate ? getScheduleDateWindow(scheduleDate) : undefined;
   const ecoHostsCacheKey = `records:${session.username}:${division}:hosts:ECO ID`;
   const cachedBootstrap: AdminBootstrapData = { division };
   const isAll = section === "all";
@@ -289,11 +333,10 @@ export async function loadAdminBootstrap(
   const readCached = (module: ModuleKey, group = "") =>
     peekCachedRecords(`records:${session.username}:${division}:${module}:${group}`);
   if (forceRefresh) {
-    const keysToRefresh = [
-      ...(needsSchedules ? [scheduleCacheKey] : []),
-      ...(needsEcoHosts ? [ecoHostsCacheKey] : [])
-    ];
-    invalidateReadCache(cacheKey => keysToRefresh.indexOf(cacheKey) >= 0);
+    invalidateReadCache(cacheKey =>
+      (needsSchedules && cacheKey.startsWith(schedulePrefix)) ||
+      (needsEcoHosts && cacheKey === ecoHostsCacheKey)
+    );
   }
   if (needsSchedules) {
     cachedBootstrap.schedules = peekCachedRecords(scheduleCacheKey);
@@ -330,11 +373,25 @@ export async function loadAdminBootstrap(
     division,
     section,
     hostGroup,
-    scheduleDate
+    scheduleDate,
+    ...(scheduleWindow ? {
+      scheduleStartDate: scheduleWindow.start,
+      scheduleEndDate: scheduleWindow.end
+    } : {}),
+    forceRefresh
   }).then(result => {
     const bootstrap = sanitizeBootstrapData(result);
     if (inFlightBootstrap.get(key) === request) {
-      if (bootstrap.schedules) cacheReadValue(scheduleCacheKey, bootstrap.schedules);
+      if (bootstrap.schedules && scheduleDate) {
+        bootstrap.schedules = cacheScheduleWindowRecords(
+          bootstrap.schedules,
+          session.username,
+          division,
+          scheduleDate
+        );
+      } else if (bootstrap.schedules) {
+        cacheReadValue(scheduleCacheKey, bootstrap.schedules);
+      }
       if (bootstrap.backgrounds) cacheReadValue(`records:${session.username}:${division}:backgrounds:`, bootstrap.backgrounds);
       if (bootstrap.titles) cacheReadValue(`records:${session.username}:${division}:titles:`, bootstrap.titles);
       if (bootstrap.hostsEco) cacheReadValue(`records:${session.username}:${division}:hosts:ECO ID`, bootstrap.hostsEco);
@@ -365,6 +422,13 @@ export async function listBackendRecords(
 ): Promise<RecordItem[]> {
   const session = requireSession();
   const cacheKey = `records:${session.username}:${division}:${module}:${hostGroup}${module === "schedules" && scheduleDate ? `:${scheduleDate}` : ""}`;
+  const scheduleWindow = module === "schedules" && scheduleDate
+    ? getScheduleDateWindow(scheduleDate)
+    : undefined;
+  if (forceRefresh && module === "schedules" && scheduleDate) {
+    const schedulePrefix = `records:${session.username}:${division}:schedules:${hostGroup}:`;
+    invalidateReadCache(cacheKey => cacheKey.startsWith(schedulePrefix));
+  }
   return readThroughCache<RecordItem[]>(
     cacheKey,
     async () => {
@@ -373,9 +437,17 @@ export async function listBackendRecords(
         section: module,
         hostGroup,
         division,
-        scheduleDate
+        scheduleDate,
+        ...(scheduleWindow ? {
+          scheduleStartDate: scheduleWindow.start,
+          scheduleEndDate: scheduleWindow.end
+        } : {}),
+        forceRefresh
       });
-      return normalizeRecordList(result, `records.${module}`);
+      const records = normalizeRecordList(result, `records.${module}`);
+      return scheduleDate && module === "schedules"
+        ? cacheScheduleWindowRecords(records, session.username, division, scheduleDate)
+        : records;
     },
     forceRefresh,
     result => normalizeRecordList(result, `records.${module}`)

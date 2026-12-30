@@ -1,4 +1,4 @@
-function adminListRecords(token, section, hostGroup, division, scheduleDate, scheduleMonth) {
+function adminListRecords(token, section, hostGroup, division, scheduleDate, scheduleMonth, scheduleStartDate, scheduleEndDate, forceRefresh) {
   const requester = requireAdminAccess_(token);
   const readOnlyCpdIdAccess = requester.role === 'adminpng' &&
     String(division || '').trim().toUpperCase() === 'P&G' &&
@@ -7,8 +7,11 @@ function adminListRecords(token, section, hostGroup, division, scheduleDate, sch
   if (section === 'schedules') {
     const dateKey = scheduleDate ? normalizeScheduleDate_(scheduleDate) : '';
     const monthKey = scheduleMonth ? normalizeScheduleMonth_(scheduleMonth) : '';
-    return getScheduleSourcesForDivision_(division, null, dateKey, monthKey)
-      .reduce((records, source) => records.concat(listScheduleRecordsFromSheet_(source, dateKey, monthKey)), []);
+    const range = normalizeScheduleRange_(scheduleStartDate, scheduleEndDate, dateKey, monthKey);
+    return getScheduleSourcesForDivision_(division, null, dateKey, monthKey, range.start, range.end)
+      .reduce((records, source) => records.concat(
+        listScheduleRecordsFromSheet_(source, dateKey, monthKey, range.start, range.end, forceRefresh)
+      ), []);
   }
   if (section === 'equipment') {
     return hostGroup === 'THONG_SO'
@@ -207,7 +210,7 @@ function adminListRecordsFromSpreadsheet_(spreadsheet, section, hostGroup) {
   throw new Error('Loại dữ liệu không được hỗ trợ.');
 }
 
-function adminBootstrapData(token, division, section, hostGroup, scheduleDate, scheduleMonth) {
+function adminBootstrapData(token, division, section, hostGroup, scheduleDate, scheduleMonth, scheduleStartDate, scheduleEndDate, forceRefresh) {
   const requestedSection = section || 'all';
   const requester = requireAdminAccess_(token);
   const readOnlyCpdIdAccess = requester.role === 'adminpng' &&
@@ -226,10 +229,13 @@ function adminBootstrapData(token, division, section, hostGroup, scheduleDate, s
     (requestedSection === 'hosts' && hostGroup !== 'ECO ID');
   const dateKey = scheduleDate ? normalizeScheduleDate_(scheduleDate) : '';
   const monthKey = scheduleMonth ? normalizeScheduleMonth_(scheduleMonth) : '';
+  const range = normalizeScheduleRange_(scheduleStartDate, scheduleEndDate, dateKey, monthKey);
   const result = { division: division };
   if (includeSchedules) {
-    result.schedules = getScheduleSourcesForDivision_(division, null, dateKey, monthKey)
-      .reduce((records, source) => records.concat(listScheduleRecordsFromSheet_(source, dateKey, monthKey)), []);
+    result.schedules = getScheduleSourcesForDivision_(division, null, dateKey, monthKey, range.start, range.end)
+      .reduce((records, source) => records.concat(
+        listScheduleRecordsFromSheet_(source, dateKey, monthKey, range.start, range.end, forceRefresh)
+      ), []);
   }
   if (includeEquipment) result.equipment = adminListEquipmentRecords_(division);
   if (division === 'P&G') {
@@ -252,7 +258,7 @@ function adminBootstrapData(token, division, section, hostGroup, scheduleDate, s
   return result;
 }
 
-function listScheduleRecordsFromSheet_(source, scheduleDate, scheduleMonth) {
+function listScheduleRecordsFromSheet_(source, scheduleDate, scheduleMonth, scheduleStartDate, scheduleEndDate, forceRefresh) {
   const sheet = source.sheet;
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return [];
@@ -260,12 +266,14 @@ function listScheduleRecordsFromSheet_(source, scheduleDate, scheduleMonth) {
   const width = Math.max(sheet.getLastColumn(), 20);
   const timeZone = sheet.getParent().getSpreadsheetTimeZone();
   const records = [];
-  const appendRecord = function(row, rowOffset, rawDate) {
+  const appendRecord = function(row, rowOffset, rawDate, normalizedDate) {
     const values = {};
     Object.keys(columnIndexes).forEach(key => {
       values[key] = row[columnIndexes[key]] || '';
     });
-    if (rawDate instanceof Date && !isNaN(rawDate.getTime())) {
+    if (normalizedDate) {
+      values.date = normalizedDate;
+    } else if (rawDate instanceof Date && !isNaN(rawDate.getTime())) {
       values.date = Utilities.formatDate(rawDate, timeZone, 'yyyy-MM-dd');
     }
     if (Object.keys(values).some(key => values[key] !== '')) {
@@ -278,7 +286,7 @@ function listScheduleRecordsFromSheet_(source, scheduleDate, scheduleMonth) {
     }
   };
 
-  if (!scheduleDate && !scheduleMonth) {
+  if (!scheduleDate && !scheduleMonth && !scheduleStartDate && !scheduleEndDate) {
     const range = sheet.getRange(2, 1, lastRow - 1, width);
     const displayRows = range.getDisplayValues();
     const rawRows = range.getValues();
@@ -286,13 +294,23 @@ function listScheduleRecordsFromSheet_(source, scheduleDate, scheduleMonth) {
     return records;
   }
 
-  const dateRange = sheet.getRange(2, columnIndexes.date + 1, lastRow - 1, 1);
-  const displayedDates = dateRange.getDisplayValues();
-  const rawDates = dateRange.getValues();
+  const rangeStart = scheduleStartDate || scheduleDate || (scheduleMonth + '-01');
+  const rangeEnd = scheduleEndDate || scheduleDate || (
+    scheduleMonth
+      ? scheduleMonth + '-' + String(new Date(Number(scheduleMonth.slice(0, 4)), Number(scheduleMonth.slice(5, 7)), 0).getDate()).padStart(2, '0')
+      : rangeStart
+  );
+  const dateKeys = getScheduleDateIndex_(
+    source,
+    columnIndexes.date,
+    lastRow,
+    scheduleDate || rangeStart,
+    timeZone,
+    Boolean(forceRefresh)
+  );
   const matchingOffsets = [];
-  displayedDates.forEach((row, index) => {
-    const recordDate = scheduleRecordDateKey_(row[0], rawDates[index][0], scheduleDate || scheduleMonth, timeZone);
-    if (scheduleDate ? recordDate === scheduleDate : recordDate.slice(0, 7) === scheduleMonth) {
+  dateKeys.forEach((recordDate, index) => {
+    if (recordDate && recordDate >= rangeStart && recordDate <= rangeEnd) {
       matchingOffsets.push(index);
     }
   });
@@ -303,17 +321,105 @@ function listScheduleRecordsFromSheet_(source, scheduleDate, scheduleMonth) {
     const firstOffset = matchingOffsets[cursor];
     let lastOffset = firstOffset;
     cursor++;
-    while (cursor < matchingOffsets.length && matchingOffsets[cursor] === lastOffset + 1) {
+    while (cursor < matchingOffsets.length && matchingOffsets[cursor] <= lastOffset + 21) {
       lastOffset = matchingOffsets[cursor];
       cursor++;
     }
     const rows = sheet.getRange(2 + firstOffset, 1, lastOffset - firstOffset + 1, width).getDisplayValues();
     rows.forEach((row, index) => {
       const rowOffset = firstOffset + index;
-      appendRecord(row, rowOffset, rawDates[rowOffset][0]);
+      const recordDate = dateKeys[rowOffset];
+      if (recordDate && recordDate >= rangeStart && recordDate <= rangeEnd) {
+        appendRecord(row, rowOffset, '', recordDate);
+      }
     });
   }
   return records;
+}
+
+function getScheduleDateIndex_(source, dateColumnIndex, lastRow, fallbackDate, timeZone, forceRefresh) {
+  const rowCount = lastRow - 1;
+  const chunkSize = 2500;
+  const chunkCount = Math.ceil(rowCount / chunkSize);
+  const sheet = source.sheet;
+  const sheetKey = sheet.getSheetId ? sheet.getSheetId() : source.id;
+  const spreadsheet = sheet.getParent();
+  const spreadsheetKey = spreadsheet.getId ? spreadsheet.getId() : source.id;
+  const fallbackYear = String(fallbackDate || '').slice(0, 4);
+  const keyPrefix = 'schedule-date-index:v1:' + spreadsheetKey + ':' + sheetKey + ':' + lastRow + ':' + fallbackYear + ':';
+  const cache = CacheService.getScriptCache();
+  const cacheKeys = [];
+  for (let index = 0; index < chunkCount; index++) {
+    cacheKeys.push(keyPrefix + index);
+  }
+
+  if (!forceRefresh) {
+    const cachedChunks = {};
+    try {
+      for (let start = 0; start < cacheKeys.length; start += 100) {
+        Object.assign(cachedChunks, cache.getAll(cacheKeys.slice(start, start + 100)) || {});
+      }
+    } catch (error) {
+      console.warn('Unable to read schedule date index cache; rebuilding it.', error && error.message ? error.message : error);
+    }
+    if (cacheKeys.every(key => typeof cachedChunks[key] === 'string')) {
+      const cachedDates = [];
+      let validCache = true;
+      try {
+        cacheKeys.forEach((key, index) => {
+          const chunk = JSON.parse(cachedChunks[key]);
+          const expectedLength = Math.min(chunkSize, rowCount - index * chunkSize);
+          if (!Array.isArray(chunk) || chunk.length !== expectedLength ||
+            chunk.some(date => typeof date !== 'string')) {
+            validCache = false;
+            return;
+          }
+          cachedDates.push.apply(cachedDates, chunk);
+        });
+      } catch (error) {
+        console.warn('Invalid schedule date index cache; rebuilding it.', error && error.message ? error.message : error);
+        validCache = false;
+      }
+      if (validCache) return cachedDates;
+      console.warn('Invalid schedule date index cache shape; rebuilding it.');
+    }
+  }
+
+  const dateValues = sheet.getRange(2, dateColumnIndex + 1, rowCount, 1).getValues();
+  const dateKeys = dateValues.map(row =>
+    scheduleRecordDateKey_(row[0], row[0], fallbackDate, timeZone)
+  );
+  for (let start = 0; start < chunkCount; start += 100) {
+    const cacheBatch = {};
+    for (let index = start; index < Math.min(start + 100, chunkCount); index++) {
+      cacheBatch[cacheKeys[index]] = JSON.stringify(dateKeys.slice(index * chunkSize, (index + 1) * chunkSize));
+    }
+    try {
+      cache.putAll(cacheBatch, 21600);
+    } catch (error) {
+      console.warn('Unable to store schedule date index cache; schedule data will still be returned.', error && error.message ? error.message : error);
+    }
+  }
+  return dateKeys;
+}
+
+function normalizeScheduleRange_(scheduleStartDate, scheduleEndDate, scheduleDate, scheduleMonth) {
+  if (scheduleStartDate || scheduleEndDate) {
+    if (!scheduleStartDate || !scheduleEndDate) {
+      throw new Error('Phải truyền đủ ngày bắt đầu và ngày kết thúc của lịch.');
+    }
+    const start = normalizeScheduleDate_(scheduleStartDate);
+    const end = normalizeScheduleDate_(scheduleEndDate);
+    if (start > end) throw new Error('Khoảng ngày lịch không hợp lệ.');
+    return { start: start, end: end };
+  }
+  if (scheduleDate) return { start: scheduleDate, end: scheduleDate };
+  if (scheduleMonth) {
+    const start = scheduleMonth + '-01';
+    const lastDay = new Date(Number(scheduleMonth.slice(0, 4)), Number(scheduleMonth.slice(5, 7)), 0).getDate();
+    return { start: start, end: scheduleMonth + '-' + String(lastDay).padStart(2, '0') };
+  }
+  return { start: '', end: '' };
 }
 
 function normalizeScheduleMonth_(value) {
@@ -1335,7 +1441,7 @@ function isCpdMonthlyScheduleSource_(sourceId) {
   return /^T(?:0?[1-9]|1[0-2])\.\d{4}$/.test(String(sourceId || '').trim());
 }
 
-function getScheduleSourcesForDivision_(division, cpdSpreadsheet, scheduleDate, scheduleMonth) {
+function getScheduleSourcesForDivision_(division, cpdSpreadsheet, scheduleDate, scheduleMonth, scheduleStartDate, scheduleEndDate) {
   const normalizedDivision = String(division || '').trim().toUpperCase();
   if (normalizedDivision !== 'CPD' && normalizedDivision !== 'P&G') {
     throw new Error('Phải chọn division CPD hoặc P&G trước khi truy cập dữ liệu.');
@@ -1355,8 +1461,11 @@ function getScheduleSourcesForDivision_(division, cpdSpreadsheet, scheduleDate, 
         'Các tab trong workbook: ' + (availableSheets || '(không có tab)')
       );
     }
-    const scheduleSourceWindow = scheduleDate || scheduleMonth
-      ? getScheduleSourceWindow_(scheduleDate || (scheduleMonth + '-01'))
+    const scheduleSourceWindow = scheduleDate || scheduleMonth || scheduleStartDate || scheduleEndDate
+      ? getScheduleSourceWindow_(
+        scheduleStartDate || scheduleDate || (scheduleMonth + '-01'),
+        scheduleEndDate || scheduleDate || (scheduleMonth ? scheduleMonth + '-' + String(new Date(Number(scheduleMonth.slice(0, 4)), Number(scheduleMonth.slice(5, 7)), 0).getDate()).padStart(2, '0') : scheduleStartDate)
+      )
       : null;
     const monthlySheets = availableMonthlySheets
       .filter(function(sheet) {
@@ -1383,13 +1492,15 @@ function getScheduleSourcesForDivision_(division, cpdSpreadsheet, scheduleDate, 
   return sources;
 }
 
-function getScheduleSourceWindow_(scheduleDate) {
-  const year = Number(scheduleDate.slice(0, 4));
-  const month = Number(scheduleDate.slice(5, 7));
-  const firstMonth = new Date(year, month - 1, 1);
+function getScheduleSourceWindow_(scheduleStartDate, scheduleEndDate) {
+  const startYear = Number(scheduleStartDate.slice(0, 4));
+  const startMonth = Number(scheduleStartDate.slice(5, 7));
+  const endYear = Number(scheduleEndDate.slice(0, 4));
+  const endMonth = Number(scheduleEndDate.slice(5, 7));
+  const firstMonth = new Date(startYear, startMonth - 1 - 2, 1);
+  const lastMonth = new Date(endYear, endMonth - 1, 1);
   const monthKeys = new Set();
-  for (let offset = 0; offset < 3; offset++) {
-    const sourceMonth = new Date(firstMonth.getFullYear(), firstMonth.getMonth() - offset, 1);
+  for (let sourceMonth = firstMonth; sourceMonth <= lastMonth; sourceMonth = new Date(sourceMonth.getFullYear(), sourceMonth.getMonth() + 1, 1)) {
     monthKeys.add(
       sourceMonth.getFullYear() + '-' + String(sourceMonth.getMonth() + 1).padStart(2, '0')
     );

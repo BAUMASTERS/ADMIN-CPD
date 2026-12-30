@@ -72,7 +72,10 @@ function dispatchApiAction_(action, payload) {
         payload.section,
         payload.hostGroup,
         payload.scheduleDate,
-        payload.scheduleMonth
+        payload.scheduleMonth,
+        payload.scheduleStartDate,
+        payload.scheduleEndDate,
+        payload.forceRefresh
       );
     case 'adminLogout':
       return adminLogout(payload.token);
@@ -83,7 +86,10 @@ function dispatchApiAction_(action, payload) {
         payload.hostGroup,
         payload.division,
         payload.scheduleDate,
-        payload.scheduleMonth
+        payload.scheduleMonth,
+        payload.scheduleStartDate,
+        payload.scheduleEndDate,
+        payload.forceRefresh
       );
     case 'adminSaveRecord':
       return adminSaveRecord(payload.token, payload.section, payload.hostGroup, payload.record, payload.division);
