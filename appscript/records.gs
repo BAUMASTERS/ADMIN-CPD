@@ -1,5 +1,9 @@
 function adminListRecords(token, section, hostGroup, division) {
-  requireAdminDivisionAccess_(token, division);
+  const requester = requireAdminAccess_(token);
+  const readOnlyCpdIdAccess = requester.role === 'adminpng' &&
+    String(division || '').trim().toUpperCase() === 'P&G' &&
+    section === 'hosts' && isCpdIdHostGroup_(hostGroup);
+  if (!readOnlyCpdIdAccess) requireAdminDivisionAccess_(token, division);
   if (section === 'schedules') {
     return getScheduleSourcesForDivision_(division)
       .reduce((records, source) => records.concat(listScheduleRecordsFromSheet_(source)), []);
@@ -10,7 +14,8 @@ function adminListRecords(token, section, hostGroup, division) {
       : adminListEquipmentRecords_(division);
   }
 
-  return adminListRecordsFromSpreadsheet_(getAdminSpreadsheet_(division), section, hostGroup);
+  const spreadsheet = readOnlyCpdIdAccess ? getAdminSpreadsheet_('CPD') : getAdminSpreadsheet_(division);
+  return adminListRecordsFromSpreadsheet_(spreadsheet, section, hostGroup);
 }
 
 function adminListEquipmentRecords_(division) {
@@ -201,8 +206,12 @@ function adminListRecordsFromSpreadsheet_(spreadsheet, section, hostGroup) {
 }
 
 function adminBootstrapData(token, division, section, hostGroup) {
-  requireAdminDivisionAccess_(token, division);
   const requestedSection = section || 'all';
+  const requester = requireAdminAccess_(token);
+  const readOnlyCpdIdAccess = requester.role === 'adminpng' &&
+    String(division || '').trim().toUpperCase() === 'P&G' &&
+    requestedSection === 'hosts' && isCpdIdHostGroup_(hostGroup);
+  if (!readOnlyCpdIdAccess) requireAdminDivisionAccess_(token, division);
   const includeAll = requestedSection === 'all';
   const includeSchedules = includeAll || requestedSection === 'dashboard' || requestedSection === 'schedules';
   const includeBackgrounds = includeAll || requestedSection === 'backgrounds';
@@ -223,7 +232,11 @@ function adminBootstrapData(token, division, section, hostGroup) {
     if (includeBackgrounds) result.backgrounds = [];
     if (includeTitles) result.titles = [];
     if (includeEcoHosts) result.hostsEco = [];
-    if (includeBasHosts) result.hostsBas = [];
+    if (includeBasHosts) {
+      result.hostsBas = readOnlyCpdIdAccess
+        ? adminListRecordsFromSpreadsheet_(getAdminSpreadsheet_('CPD'), 'hosts', 'CPD ID')
+        : [];
+    }
     return result;
   }
   const needsCpdSpreadsheet = includeBackgrounds || includeTitles || includeEcoHosts || includeBasHosts;
@@ -274,6 +287,8 @@ function adminSaveRecord(token, section, hostGroup, record, division) {
       const spreadsheet = getAdminSpreadsheet_(division);
       saveTitleRecord_(spreadsheet, record);
     } else if (section === 'hosts') {
+      const operation = Number(record.rowNumber) >= 2 ? 'edit' : 'create';
+      requireHostRecordMutationAccess_(requester, hostGroup, operation);
       const spreadsheet = getAdminSpreadsheet_(division);
       saveHostRecord_(spreadsheet, hostGroup, record);
     } else if (section === 'equipment') {
@@ -556,8 +571,27 @@ function normalizeLibraryDivision_(value) {
   return division === 'CPD' || division === 'P&G' ? division : '';
 }
 
+function requireHostRecordMutationAccess_(requester, hostGroup, operation) {
+  if (!isCpdIdHostGroup_(hostGroup)) return;
+  if (requester.role === 'superadmin') return;
+  if (requester.role === 'admincpd' && operation === 'edit') return;
+  if (requester.role === 'admincpd') {
+    throw new Error('PIC CPD chỉ được chỉnh sửa CPD ID; chỉ Superadmin được thêm hoặc xóa.');
+  }
+  if (operation === 'edit') {
+    throw new Error('Chỉ PIC CPD hoặc Superadmin được chỉnh sửa CPD ID.');
+  }
+  throw new Error('Bạn chỉ có quyền xem CPD ID.');
+}
+
+function isCpdIdHostGroup_(hostGroup) {
+  const normalizedGroup = String(hostGroup || '').trim().toUpperCase();
+  return normalizedGroup === 'CPD ID' || normalizedGroup === 'BAS';
+}
+
 function adminDeleteRecord(token, section, hostGroup, rowNumber, version, division) {
   const requester = requireAdminDivisionAccess_(token, division);
+  if (section === 'hosts') requireHostRecordMutationAccess_(requester, hostGroup, 'delete');
   if (section === 'schedules') {
     throw new Error('Không được xóa lịch đã import từ brand.');
   }

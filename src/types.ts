@@ -66,7 +66,7 @@ export const moduleConfig: Record<ModuleKey, ModuleConfig> = {
     ]
   },
   titles: {
-    title: "Title",
+    title: "Tiêu đề",
     description: "Quản lý mẫu tiêu đề và các thành phần ghép tự động.",
     singular: "tiêu đề",
     columns: [
@@ -81,8 +81,8 @@ export const moduleConfig: Record<ModuleKey, ModuleConfig> = {
     ]
   },
   hosts: {
-    title: "Mã host",
-    description: "Quản lý tên host và mã tham chiếu dùng trong lịch phát sóng.",
+    title: "Danh sách host",
+    description: "Danh sách tên host và mã tham chiếu dùng trong lịch phát sóng.",
     singular: "mã host",
     columns: [{ key: "name", label: "Tên host" }, { key: "hostCode", label: "Mã host" }],
     fields: [

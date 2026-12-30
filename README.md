@@ -118,14 +118,14 @@ ADMIN-CPD/
 
 ## 6. Các luồng và quy tắc dữ liệu chính
 
-- Modules hiện có: Lịch, Background, Title, Mã host và Quản lý thiết bị. Livestream Checking đã được gỡ; Lịch CPD có giao diện theo ngày, thay đổi được lưu nháp trên giao diện trước khi upload.
+- Modules hiện có: Lịch, Background, Tiêu đề (sheet `Title`), Danh sách host và Quản lý thiết bị. Livestream Checking đã được gỡ; Lịch CPD có giao diện theo ngày, thay đổi được lưu nháp trên giao diện trước khi upload.
 - Nút `Upload data` gửi nháp của division hiện tại. Trong lúc gửi, giao diện bị khóa và hiển thị hộp tiến trình; kết quả thành công/thất bại xuất hiện ngay trong hộp đó. Nháp upload lỗi được giữ lại để thử lại.
 - Title chỉ sửa nội dung và các thành phần ghép của record sẵn có; không thêm/xóa hoặc đổi sàn/thương hiệu. Title được chỉnh trực tiếp trong danh sách. TTS có kiểm tra giới hạn 32 ký tự sau ghép; Shopee kiểm tra các cụm từ bị chặn trong giao diện.
 - Background chỉ cập nhật record có sẵn. Nút mở thư mục Drive; không tải file lên Drive tự động.
 - Thiết bị dùng bố cục tab `THIET_BI` từ cột A đến Z: DIVISION, Room, Live, ANYDESK, IP và các thông tin camera, đèn, phụ kiện. P&G được lưu là `PNG` trong sheet.
 - Trong module Quản lý thiết bị, mở chi tiết phòng rồi bấm vào CAM/LENS, đèn hoặc nút `Thông số phòng` để mở cửa sổ con lấy dữ liệu tương ứng từ `THONG_SO` cột A:AJ. Thông số camera được ghép theo ROOM và ưu tiên khớp LIVE.
 - Lịch được cache theo tài khoản/division trong `sessionStorage` tối đa 24 giờ để mở nhanh. Background, Title, Host và Thiết bị cache tối đa 1 giờ; ứng dụng cảnh báo trước 2 phút và tự làm mới khi cache hết hạn. Đăng xuất chỉ giữ cache Lịch. Có thể bấm `Tải lại` để yêu cầu dữ liệu mới ngay.
-- Quyền `admincpd` chỉ truy cập CPD; `adminpng` chỉ truy cập P&G; `superadmin` có quyền cả hai và quản trị tài khoản/thư viện.
+- Quyền `admincpd` chỉ truy cập CPD; `adminpng` truy cập P&G và chỉ được xem danh sách `CPD ID` trong module Danh sách host; `superadmin` có quyền cả hai và quản trị tài khoản/thư viện. Trong nhóm `CPD ID`, `admincpd` (PIC CPD) chỉ được sửa bản ghi có sẵn; chỉ `superadmin` được tạo hoặc xóa. `adminpng` chỉ có quyền xem, còn backend Apps Script kiểm tra quyền cho cả thao tác đọc chéo division nói trên, từng bản ghi và upload theo lô; không chỉ dựa vào việc ẩn nút trên giao diện. `ECO ID` tiếp tục theo quyền CPD hiện hành.
 - Dashboard và các module tải dữ liệu theo nhu cầu. Warning Checking hiện là mục giữ chỗ, chưa có nghiệp vụ.
 
 ### Google Sheets đang được backend sử dụng
