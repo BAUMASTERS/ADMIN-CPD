@@ -4,7 +4,11 @@ function adminListRecords(token, section, hostGroup, division) {
     return getScheduleSourcesForDivision_(division)
       .reduce((records, source) => records.concat(listScheduleRecordsFromSheet_(source)), []);
   }
-  if (section === 'equipment') return adminListEquipmentRecords_(division);
+  if (section === 'equipment') {
+    return hostGroup === 'THONG_SO'
+      ? adminListEquipmentSettingsRecords_(division)
+      : adminListEquipmentRecords_(division);
+  }
 
   return adminListRecordsFromSpreadsheet_(getAdminSpreadsheet_(division), section, hostGroup);
 }
@@ -13,17 +17,39 @@ function adminListEquipmentRecords_(division) {
   const sheet = getEquipmentSheet_();
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return [];
-  const rows = sheet.getRange(2, 1, lastRow - 1, 5).getDisplayValues();
+  const rows = sheet.getRange(2, 1, lastRow - 1, 26).getDisplayValues();
   return rows.map(function(row, index) {
-    if (String(row[0] || '').trim() !== division) return null;
+    if (normalizeEquipmentDivision_(row[0]) !== normalizeEquipmentDivision_(division)) return null;
     return {
       rowNumber: index + 2,
       version: makeRowVersion_(row),
       values: {
-        name: String(row[1] || ''),
-        type: String(row[2] || ''),
-        model: String(row[3] || ''),
-        quantity: String(row[4] || '')
+        division: normalizeEquipmentDivision_(row[0]),
+        room: String(row[1] || ''),
+        live: String(row[2] || ''),
+        anydesk: String(row[3] || ''),
+        ip: String(row[4] || ''),
+        cam: String(row[5] || ''),
+        lens: String(row[6] || ''),
+        dummy: String(row[7] || ''),
+        dummyCup: String(row[8] || ''),
+        pc: String(row[9] || ''),
+        wifiCard: String(row[10] || ''),
+        window: String(row[11] || ''),
+        ringLight: String(row[12] || ''),
+        softbox: String(row[13] || ''),
+        blackStand: String(row[14] || ''),
+        inoxStand: String(row[15] || ''),
+        camStand: String(row[16] || ''),
+        cStand: String(row[17] || ''),
+        backdrop: String(row[18] || ''),
+        mic: String(row[19] || ''),
+        mouse: String(row[20] || ''),
+        keyboard: String(row[21] || ''),
+        capture: String(row[22] || ''),
+        hdmiCable: String(row[23] || ''),
+        micHdmiCable: String(row[24] || ''),
+        note: String(row[25] || '')
       }
     };
   }).filter(Boolean);
@@ -33,7 +59,12 @@ function getEquipmentSheet_() {
   const spreadsheet = SpreadsheetApp.openById(ADMIN_ACCOUNT_DIRECTORY_SPREADSHEET_ID);
   let sheet = spreadsheet.getSheetByName('THIET_BI');
   if (!sheet) sheet = spreadsheet.insertSheet('THIET_BI');
-  const headers = ['Division', 'Tên thiết bị', 'Loại', 'Hãng / Model', 'Số lượng'];
+  const headers = [
+    'DIVISION', 'Room', 'Live', 'ANYDESK', 'IP', 'CAM', 'LENS', 'DUMMY', 'CỐC DUMMY',
+    'PC', 'CARD WIFI', 'WINDOW', 'ĐÈN RING', 'ĐÈN SOFTBOX', 'CHÂN ĐEN', 'CHÂN INOX',
+    'CHÂN CAM', 'CHÂN C STAND', 'PHÔNG', 'MIC', 'CHUỘT', 'BÀN PHÍM',
+    'CAM LINK/EZ CAP', 'DÂY HDMI', 'DÂY MICRO- HDMI', 'Note'
+  ];
   if (sheet.getLastRow() === 0) {
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
   } else {
@@ -43,6 +74,85 @@ function getEquipmentSheet_() {
     }
   }
   if (!spreadsheet.getSheetByName('THONG_SO')) spreadsheet.insertSheet('THONG_SO');
+  return sheet;
+}
+
+function adminListEquipmentSettingsRecords_(division) {
+  const sheet = getEquipmentSettingsSheet_();
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+  const rows = sheet.getRange(2, 1, lastRow - 1, 36).getDisplayValues();
+  return rows.map(function(row, index) {
+    if (normalizeEquipmentDivision_(row[0]) !== normalizeEquipmentDivision_(division)) return null;
+    return {
+      rowNumber: index + 2,
+      version: makeRowVersion_(row),
+      values: {
+        division: normalizeEquipmentDivision_(row[0]),
+        room: String(row[1] || ''),
+        live: String(row[2] || ''),
+        cam1Resolution: String(row[3] || ''),
+        cam1Fps: String(row[4] || ''),
+        cam1Wb: String(row[5] || ''),
+        cam1TempFilter: String(row[6] || ''),
+        cam1Iso: String(row[7] || ''),
+        cam1Shutter: String(row[8] || ''),
+        cam1Profile: String(row[9] || ''),
+        cam1BlackLevel: String(row[10] || ''),
+        cam1Gamma: String(row[11] || ''),
+        cam1ColorMode: String(row[12] || ''),
+        cam1Saturation: String(row[13] || ''),
+        cam2Resolution: String(row[14] || ''),
+        cam2Wb: String(row[15] || ''),
+        cam2TempFilter: String(row[16] || ''),
+        cam2Iso: String(row[17] || ''),
+        cam2Shutter: String(row[18] || ''),
+        cam2Profile: String(row[19] || ''),
+        cam2BlackLevel: String(row[20] || ''),
+        cam2Gamma: String(row[21] || ''),
+        cam2ColorMode: String(row[22] || ''),
+        cam2Fps: String(row[23] || ''),
+        cam2Saturation: String(row[24] || ''),
+        leftLight: String(row[25] || ''),
+        leftLightWb: String(row[26] || ''),
+        rightLight: String(row[27] || ''),
+        rightLightWb: String(row[28] || ''),
+        ringLight: String(row[29] || ''),
+        videoEncoder: String(row[30] || ''),
+        bitrate: String(row[31] || ''),
+        obsBase: String(row[32] || ''),
+        obsOutput: String(row[33] || ''),
+        commonFps: String(row[34] || ''),
+        note: String(row[35] || '')
+      }
+    };
+  }).filter(Boolean);
+}
+
+function getEquipmentSettingsSheet_() {
+  const spreadsheet = SpreadsheetApp.openById(ADMIN_ACCOUNT_DIRECTORY_SPREADSHEET_ID);
+  let sheet = spreadsheet.getSheetByName('THONG_SO');
+  if (!sheet) sheet = spreadsheet.insertSheet('THONG_SO');
+  const headers = [
+    'DIVISION', 'ROOM', 'LIVE',
+    'CAM 1 RESOLUTION', 'CAM 1 FPS', 'CAM 1 WB', 'CAM 1 C.Temp/Filter', 'CAM 1 ISO',
+    'CAM 1 SHUTTER SPEED', 'CAM 1 PROFILE', 'CAM 1 BLACK LEVEL', 'CAM 1 GAMMA',
+    'CAM 1 COLOR MODE', 'CAM 1 SATURATION',
+    'CAM 2 RESOLUTION', 'CAM 2 WB', 'CAM 2 C.Temp/Filter', 'CAM 2 ISO',
+    'CAM 2 SHUTTER SPEED', 'CAM 2 PROFILE', 'CAM 2 BLACK LEVEL', 'CAM 2 GAMMA',
+    'CAM 2 COLOR MODE', 'CAM 2 FPS', 'CAM 2 SATURATION',
+    'ĐÈN TRÁI', 'WB ĐÈN TRÁI', 'ĐÈN PHẢI', 'WB ĐÈN PHẢI', 'ĐÈN RING',
+    'VIDEO ENCODER', 'BITRATE', 'OBS RESOLUTION (BASE)', 'OBS RESOLUTION (OUTPUT)',
+    'COMMON FPS VALUE', 'NOTE'
+  ];
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+  } else {
+    const currentHeaders = sheet.getRange(1, 1, 1, headers.length).getDisplayValues()[0];
+    if (currentHeaders.join('|') !== headers.join('|')) {
+      throw new Error('Tab THONG_SO đã có cấu trúc khác. Không thể tự động ghi đè tiêu đề.');
+    }
+  }
   return sheet;
 }
 
@@ -171,7 +281,8 @@ function adminSaveRecord(token, section, hostGroup, record, division) {
       const spreadsheet = getAdminSpreadsheet_(division);
       saveHostRecord_(spreadsheet, hostGroup, record);
     } else if (section === 'equipment') {
-      saveEquipmentRecord_(division, record);
+      if (hostGroup === 'THONG_SO') saveEquipmentSettingsRecord_(division, record);
+      else saveEquipmentRecord_(division, record);
     } else {
       throw new Error('Loại dữ liệu không được hỗ trợ.');
     }
@@ -472,14 +583,17 @@ function adminDeleteRecord(token, section, hostGroup, rowNumber, version, divisi
       ? SpreadsheetApp.openById(ADMIN_ACCOUNT_DIRECTORY_SPREADSHEET_ID)
       : getAdminSpreadsheet_(division);
     const sheet = section === 'equipment'
-      ? getEquipmentSheet_()
+      ? (hostGroup === 'THONG_SO' ? getEquipmentSettingsSheet_() : getEquipmentSheet_())
       : getSectionSheet_(spreadsheet, section, hostGroup, division);
     const hostConfig = section === 'hosts' ? getHostConfig_(spreadsheet, hostGroup) : null;
-    const width = section === 'hosts' ? 2 : section === 'equipment' ? 5 : 20;
+    const width = section === 'hosts' ? 2 : section === 'equipment'
+      ? (hostGroup === 'THONG_SO' ? 36 : 26)
+      : 20;
     const startColumn = hostConfig ? hostConfig.nameColumn : 1;
     verifyCurrentRow_(sheet, row, startColumn, width, version);
     if (section === 'equipment' &&
-      String(sheet.getRange(row, 1).getDisplayValue() || '').trim() !== division) {
+      normalizeEquipmentDivision_(sheet.getRange(row, 1).getDisplayValue()) !==
+        normalizeEquipmentDivision_(division)) {
       throw new Error('Thiết bị không thuộc division đang làm việc.');
     }
     sheet.getRange(row, startColumn, 1, width).clearContent();
@@ -874,25 +988,98 @@ function saveHostRecord_(spreadsheet, hostGroup, record) {
 function saveEquipmentRecord_(division, record) {
   const sheet = getEquipmentSheet_();
   const values = record.values;
-  validateRequired_(values, ['name', 'type', 'quantity']);
-  const quantityText = String(values.quantity || '').trim();
-  const quantity = Number(quantityText);
-  if (!/^[1-9]\d*$/.test(quantityText) || !isFinite(quantity)) {
-    throw new Error('Số lượng thiết bị phải là số nguyên lớn hơn 0.');
-  }
-  const rowNumber = getTargetRow_(sheet, record, 5, 1, 2);
+  validateRequired_(values, ['room']);
+  const rowNumber = getTargetRow_(sheet, record, 26, 1, 2);
   if (record.rowNumber !== undefined && record.rowNumber !== null && record.rowNumber !== '' &&
-    String(sheet.getRange(rowNumber, 1).getDisplayValue() || '').trim() !== division) {
+    normalizeEquipmentDivision_(sheet.getRange(rowNumber, 1).getDisplayValue()) !==
+      normalizeEquipmentDivision_(division)) {
     throw new Error('Thiết bị không thuộc division đang làm việc.');
   }
   const row = [
-    division,
-    cleanText_(values.name, 'Tên thiết bị'),
-    cleanText_(values.type, 'Loại thiết bị'),
-    cleanText_(values.model, 'Hãng / Model'),
-    quantityText
+    normalizeEquipmentDivision_(division),
+    cleanText_(values.room, 'Room'),
+    cleanText_(values.live, 'Live'),
+    cleanText_(values.anydesk, 'ANYDESK'),
+    cleanText_(values.ip, 'IP'),
+    cleanText_(values.cam, 'CAM'),
+    cleanText_(values.lens, 'LENS'),
+    cleanText_(values.dummy, 'DUMMY'),
+    cleanText_(values.dummyCup, 'CỐC DUMMY'),
+    cleanText_(values.pc, 'PC'),
+    cleanText_(values.wifiCard, 'CARD WIFI'),
+    cleanText_(values.window, 'WINDOW'),
+    cleanText_(values.ringLight, 'ĐÈN RING'),
+    cleanText_(values.softbox, 'ĐÈN SOFTBOX'),
+    cleanText_(values.blackStand, 'CHÂN ĐEN'),
+    cleanText_(values.inoxStand, 'CHÂN INOX'),
+    cleanText_(values.camStand, 'CHÂN CAM'),
+    cleanText_(values.cStand, 'CHÂN C STAND'),
+    cleanText_(values.backdrop, 'PHÔNG'),
+    cleanText_(values.mic, 'MIC'),
+    cleanText_(values.mouse, 'CHUỘT'),
+    cleanText_(values.keyboard, 'BÀN PHÍM'),
+    cleanText_(values.capture, 'CAM LINK/EZ CAP'),
+    cleanText_(values.hdmiCable, 'DÂY HDMI'),
+    cleanText_(values.micHdmiCable, 'DÂY MICRO- HDMI'),
+    cleanText_(values.note, 'Note')
   ];
-  writeRowCells_(sheet, rowNumber, [1, 2, 3, 4, 5], row);
+  writeRowCells_(sheet, rowNumber, Array.from({ length: 26 }, function(_, index) { return index + 1; }), row);
+}
+
+function saveEquipmentSettingsRecord_(division, record) {
+  const sheet = getEquipmentSettingsSheet_();
+  const values = record.values;
+  validateRequired_(values, ['room']);
+  const rowNumber = getTargetRow_(sheet, record, 36, 1, 2);
+  if (record.rowNumber !== undefined && record.rowNumber !== null && record.rowNumber !== '' &&
+    normalizeEquipmentDivision_(sheet.getRange(rowNumber, 1).getDisplayValue()) !==
+      normalizeEquipmentDivision_(division)) {
+    throw new Error('Thông số không thuộc division đang làm việc.');
+  }
+  const row = [
+    normalizeEquipmentDivision_(division),
+    cleanText_(values.room, 'ROOM'),
+    cleanText_(values.live, 'LIVE'),
+    cleanText_(values.cam1Resolution, 'CAM 1 RESOLUTION'),
+    cleanText_(values.cam1Fps, 'CAM 1 FPS'),
+    cleanText_(values.cam1Wb, 'CAM 1 WB'),
+    cleanText_(values.cam1TempFilter, 'CAM 1 C.Temp/Filter'),
+    cleanText_(values.cam1Iso, 'CAM 1 ISO'),
+    cleanText_(values.cam1Shutter, 'CAM 1 SHUTTER SPEED'),
+    cleanText_(values.cam1Profile, 'CAM 1 PROFILE'),
+    cleanText_(values.cam1BlackLevel, 'CAM 1 BLACK LEVEL'),
+    cleanText_(values.cam1Gamma, 'CAM 1 GAMMA'),
+    cleanText_(values.cam1ColorMode, 'CAM 1 COLOR MODE'),
+    cleanText_(values.cam1Saturation, 'CAM 1 SATURATION'),
+    cleanText_(values.cam2Resolution, 'CAM 2 RESOLUTION'),
+    cleanText_(values.cam2Wb, 'CAM 2 WB'),
+    cleanText_(values.cam2TempFilter, 'CAM 2 C.Temp/Filter'),
+    cleanText_(values.cam2Iso, 'CAM 2 ISO'),
+    cleanText_(values.cam2Shutter, 'CAM 2 SHUTTER SPEED'),
+    cleanText_(values.cam2Profile, 'CAM 2 PROFILE'),
+    cleanText_(values.cam2BlackLevel, 'CAM 2 BLACK LEVEL'),
+    cleanText_(values.cam2Gamma, 'CAM 2 GAMMA'),
+    cleanText_(values.cam2ColorMode, 'CAM 2 COLOR MODE'),
+    cleanText_(values.cam2Fps, 'CAM 2 FPS'),
+    cleanText_(values.cam2Saturation, 'CAM 2 SATURATION'),
+    cleanText_(values.leftLight, 'ĐÈN TRÁI'),
+    cleanText_(values.leftLightWb, 'WB ĐÈN TRÁI'),
+    cleanText_(values.rightLight, 'ĐÈN PHẢI'),
+    cleanText_(values.rightLightWb, 'WB ĐÈN PHẢI'),
+    cleanText_(values.ringLight, 'ĐÈN RING'),
+    cleanText_(values.videoEncoder, 'VIDEO ENCODER'),
+    cleanText_(values.bitrate, 'BITRATE'),
+    cleanText_(values.obsBase, 'OBS RESOLUTION (BASE)'),
+    cleanText_(values.obsOutput, 'OBS RESOLUTION (OUTPUT)'),
+    cleanText_(values.commonFps, 'COMMON FPS VALUE'),
+    cleanText_(values.note, 'NOTE')
+  ];
+  writeRowCells_(sheet, rowNumber, Array.from({ length: 36 }, function(_, index) { return index + 1; }), row);
+}
+
+function normalizeEquipmentDivision_(value) {
+  const normalized = String(value || '').trim().toUpperCase();
+  return normalized === 'P&G' || normalized === 'PNG' ? 'PNG' : normalized;
 }
 
 function getTargetRow_(sheet, record, width, startColumn, firstDataRow) {

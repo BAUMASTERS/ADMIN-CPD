@@ -496,6 +496,9 @@ body{background:var(--bg)}
 .asset-notice svg{flex:none;color:var(--accent)}
 .cell-chip,.division-tag{display:inline-flex;align-items:center;padding:5px 8px;border-radius:14px;background:var(--accent-soft);color:var(--accent);font-size:9px;font-weight:600}
 .title-flag-toggles{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.equipment-view-tabs{display:flex;align-items:center;gap:5px;margin-top:10px;padding:3px;width:max-content;border:1px solid var(--border);border-radius:9px;background:var(--surface-2)}
+.equipment-view-tabs button{height:30px;padding:0 11px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-size:10px;font-weight:600}
+.equipment-view-tabs button.selected{background:var(--accent-strong);color:#fff}
 .title-flag-toggle{min-height:27px;padding:0 8px;border:1px solid var(--border);border-radius:7px;background:var(--surface-2);color:var(--muted);font-size:9px;font-weight:600;white-space:nowrap}
 .title-flag-toggle.active{border-color:color-mix(in srgb,var(--blue) 35%,var(--border));background:color-mix(in srgb,var(--blue) 13%,var(--surface));color:var(--blue)}
 .title-flag-toggle:hover{border-color:var(--accent);color:var(--text)}

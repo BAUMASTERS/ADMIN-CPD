@@ -27,7 +27,7 @@ import {
   type AdminRole,
   type AdminSession
 } from "./services/api";
-import { moduleConfig, moduleKeys, type ModuleKey, type RecordItem, type ThemeMode } from "./types";
+import { equipmentSettingsConfig, moduleConfig, moduleKeys, type ModuleKey, type RecordItem, type ThemeMode } from "./types";
 
 type Screen = "dashboard" | ModuleKey | "library" | "admin-users" | "livestream-checking" | "warning-checking";
 type Division = "CPD" | "P&G";
@@ -463,6 +463,7 @@ export default function App() {
   const [toast, setToast] = useState("");
   const [toastTone, setToastTone] = useState<"success" | "error">("success");
   const [hostGroup, setHostGroup] = useState("ECO ID");
+  const [equipmentView, setEquipmentView] = useState<"devices" | "settings">("devices");
   const [scheduleHostRecords, setScheduleHostRecords] = useState<{ eco: RecordItem[]; cpd: RecordItem[] }>({
     eco: [],
     cpd: []
@@ -488,7 +489,12 @@ export default function App() {
 
   const isDataModule = moduleKeys.includes(screen as ModuleKey);
   const module = (isDataModule ? screen : "schedules") as ModuleKey;
-  const config = moduleConfig[module];
+  const config = module === "equipment" && equipmentView === "settings"
+    ? equipmentSettingsConfig
+    : moduleConfig[module];
+  const effectiveHostGroup = module === "equipment"
+    ? (equipmentView === "settings" ? "THONG_SO" : "THIET_BI")
+    : module === "hosts" ? hostGroup : "";
   const canCreate = (module === "hosts" && division === "CPD") || module === "equipment";
   const canDelete = (module === "hosts" && division === "CPD") || module === "equipment";
   const canManageLibrary = isBackendEnabled ? adminSession?.role === "superadmin" : demoRole === "superadmin";
@@ -531,7 +537,7 @@ export default function App() {
           setRecords(scheduleRows);
           setScheduleHostRecords({ eco: ecoHosts, cpd: [] });
         })
-        : listRecords(module, division, hostGroup)
+        : listRecords(module, division, effectiveHostGroup)
           .then(result => { if (active) setRecords(result); });
       request
         .catch(error => {
@@ -540,7 +546,7 @@ export default function App() {
       return () => { active = false; };
     }
     if (!adminSession) return;
-    const cacheKey = `records:${adminSession.username}:${division}:${module}:${module === "hosts" ? hostGroup : ""}`;
+    const cacheKey = `records:${adminSession.username}:${division}:${module}:${effectiveHostGroup}`;
     const cached = peekReadCache<RecordItem[]>(cacheKey);
     if (cached) {
       setRecords(cached.map(record => ({
@@ -551,6 +557,18 @@ export default function App() {
       setRecords([]);
     }
     let active = true;
+    if (module === "equipment" && equipmentView === "settings") {
+      listRecords("equipment", division, "THONG_SO")
+        .then(result => {
+          if (active) setRecords(result);
+        })
+        .catch(error => {
+          if (!active) return;
+          setRecords([]);
+          setToast(error instanceof Error ? error.message : "Không thể tải thông số.");
+        });
+      return () => { active = false; };
+    }
     loadAdminBootstrap(division, module, hostGroup)
       .then(bootstrap => {
         if (!active) return;
@@ -584,7 +602,7 @@ export default function App() {
         }
       });
     return () => { active = false; };
-  }, [module, isDataModule, division, hostGroup, adminSession]);
+  }, [module, isDataModule, division, hostGroup, equipmentView, effectiveHostGroup, adminSession]);
 
   useEffect(() => {
     if (screen !== "dashboard") return;
@@ -703,7 +721,7 @@ export default function App() {
     const activeDrafts = Object.entries(recordDrafts).filter(([, draft]) =>
       draft.division === division &&
       draft.module === module &&
-      (module !== "hosts" || draft.hostGroup === hostGroup)
+      ((module !== "hosts" && module !== "equipment") || draft.hostGroup === effectiveHostGroup)
     );
     const draftByKey = new Map(activeDrafts);
     const visibleRecords = records.flatMap(record => {
@@ -716,7 +734,7 @@ export default function App() {
       .filter(([, draft]) => draft.operation === "create")
       .map(([, draft]) => ({ ...draft.record, values: draft.values || draft.record.values }));
     return [...visibleRecords, ...createdRecords];
-  }, [records, recordDrafts, division, module, hostGroup]);
+  }, [records, recordDrafts, division, module, effectiveHostGroup]);
   const recordBrands = useMemo(() => division === "CPD" ? CPD_BRANDS : Array.from(new Set(displayedRecords
     .map(record => record.values.brand?.trim())
     .filter((brand): brand is string => Boolean(brand))))
@@ -847,7 +865,9 @@ export default function App() {
   async function refreshModuleData() {
     if (!isDataModule) return;
     try {
-      const activeHostGroup = module === "hosts" ? hostGroup : module === "schedules" ? "ECO ID" : "";
+      const activeHostGroup = module === "equipment"
+        ? effectiveHostGroup
+        : module === "hosts" ? hostGroup : module === "schedules" ? "ECO ID" : "";
       const refreshed = await listRecords(module, division, activeHostGroup, true);
       setRecords(refreshed);
       if (module === "schedules" && division === "CPD") {
@@ -876,7 +896,12 @@ export default function App() {
 
   function openCreate() {
     setEditing(undefined);
-    setFormValues(Object.fromEntries(config.fields.map(field => [field.key, field.type === "select" ? (field.options?.[0] || "0") : ""])));
+    setFormValues(Object.fromEntries(config.fields.map(field => [
+      field.key,
+      field.key === "division"
+        ? (division === "P&G" ? "PNG" : "CPD")
+        : field.type === "select" ? (field.options?.[0] || "0") : ""
+    ])));
     setFormOpen(true);
   }
 
@@ -1031,11 +1056,6 @@ export default function App() {
 
   async function handleSave(event: FormEvent) {
     event.preventDefault();
-    if (module === "equipment" &&
-      (!/^[1-9]\d*$/.test((formValues.quantity || "").trim()) || !Number.isSafeInteger(Number(formValues.quantity)))) {
-      setToast("Số lượng thiết bị phải là số nguyên lớn hơn 0.");
-      return;
-    }
     if (isCpdMonthlyScheduleEdit) {
       const hostValue = (formValues[scheduleHostField] || "").trim();
       const hostParts = hostValue ? hostValue.split("|").map(value => value.trim()) : [];
@@ -1080,12 +1100,15 @@ export default function App() {
     try {
       const priorEntry = editing
         ? Object.entries(recordDrafts).find(([, draft]) =>
-          draft.division === division && draft.module === module && draft.record.id === editing.id
+          draft.division === division &&
+          draft.module === module &&
+          draft.hostGroup === effectiveHostGroup &&
+          draft.record.id === editing.id
         )
         : undefined;
       const draftKey = priorEntry?.[0] || (editing
-        ? recordDraftKey(division, module, editing, hostGroup)
-        : `${division}:${module}:${hostGroup}:new:${Date.now()}`);
+        ? recordDraftKey(division, module, editing, effectiveHostGroup)
+        : `${division}:${module}:${effectiveHostGroup}:new:${Date.now()}`);
       const operation = priorEntry?.[1].operation === "create" || !editing ? "create" : "save";
       const draftRecord = priorEntry?.[1].record || editing || {
         id: `draft:${draftKey}`,
@@ -1098,7 +1121,7 @@ export default function App() {
         [draftKey]: {
           division,
           module,
-          hostGroup,
+          hostGroup: effectiveHostGroup,
           operation,
           record: draftRecord,
           values: { ...formValues }
@@ -1139,7 +1162,7 @@ export default function App() {
       if (uploadedKeys.length) {
         setUploadStage("Đang xác nhận dữ liệu đã cập nhật");
         try {
-          setRecords(await listRecords(module, division, hostGroup, true));
+            setRecords(await listRecords(module, division, effectiveHostGroup, true));
         } catch (error) {
           refreshError = error instanceof Error ? error.message : "Lỗi không xác định.";
         }
@@ -1170,7 +1193,10 @@ export default function App() {
   async function handleDelete(record: RecordItem) {
     if (!window.confirm(`Đánh dấu xóa ${config.singular}? Thay đổi chỉ được ghi lên dữ liệu sau khi bấm Upload data.`)) return;
     const priorEntry = Object.entries(recordDrafts).find(([, draft]) =>
-      draft.division === division && draft.module === module && draft.record.id === record.id
+      draft.division === division &&
+      draft.module === module &&
+      draft.hostGroup === effectiveHostGroup &&
+      draft.record.id === record.id
     );
     if (priorEntry?.[1].operation === "create") {
       setRecordDrafts(current => {
@@ -1181,7 +1207,7 @@ export default function App() {
       setToast("Đã hủy mã host mới khỏi danh sách nháp.");
       return;
     }
-    const key = priorEntry?.[0] || recordDraftKey(division, module, record, hostGroup);
+    const key = priorEntry?.[0] || recordDraftKey(division, module, record, effectiveHostGroup);
     setRecordDrafts(current => ({
       ...current,
       [key]: {
@@ -1623,7 +1649,12 @@ export default function App() {
               </section>
             ) : (
               <section className="data-panel">
-                <div className="panel-heading"><div><h2>{module === "titles" ? "Mẫu tiêu đề theo thương hiệu" : `Danh sách ${config.singular}`}</h2></div>
+                <div className="panel-heading"><div><h2>{module === "titles" ? "Mẫu tiêu đề theo thương hiệu" : `Danh sách ${config.singular}`}</h2>
+                  {module === "equipment" && <div className="equipment-view-tabs" role="tablist" aria-label="Chọn danh sách thiết bị">
+                    <button type="button" className={equipmentView === "devices" ? "selected" : ""} onClick={() => setEquipmentView("devices")}>Thiết bị</button>
+                    <button type="button" className={equipmentView === "settings" ? "selected" : ""} onClick={() => setEquipmentView("settings")}>Thông số</button>
+                  </div>}
+                </div>
                   <div className="filters"><label className="table-search"><Search size={16}/><input placeholder="Tìm trong danh sách..." value={query} onChange={event => setQuery(event.target.value)}/></label>
                     {module === "titles" && <><label className="select-wrap"><select aria-label="Lọc title theo sàn" value={filterPlatform} onChange={event => setFilterPlatform(event.target.value)}><option value="all">Tất cả sàn</option><option value="TTS">TTS</option><option value="SHP">SHP</option></select><ChevronDown size={15}/></label><label className="select-wrap"><select aria-label="Lọc title theo brand" value={filterBrand} onChange={event => setFilterBrand(event.target.value)}><option value="all">Tất cả brand</option>{recordBrands.map(brand => <option key={brand} value={brand}>{brand}</option>)}</select><ChevronDown size={15}/></label></>}
                     {module === "hosts" && <label className="select-wrap"><select value={hostGroup} onChange={event => setHostGroup(event.target.value)}><option>ECO ID</option><option>CPD ID</option></select><ChevronDown size={15}/></label>}
@@ -1641,14 +1672,14 @@ export default function App() {
                   </tr>)}</tbody>
                 </table>{!filtered.length && <div className="empty-state"><Database size={25}/><b>Không có dữ liệu</b><span>{canCreate ? "Thử từ khóa khác hoặc tạo mã host mới." : "Thử thay đổi từ khóa tìm kiếm."}</span></div>}</div>
                 <div className="mobile-record-list">{filtered.map(record => <article className="record-card" key={record.id}>
-                  <div className="record-card-top"><div><span className="record-overline">{module === "hosts" ? record.values.hostCode : module === "equipment" ? record.values.type : record.values.platform}</span><h3>{record.values.brand || record.values.name}</h3></div></div>
+                  <div className="record-card-top"><div><span className="record-overline">{module === "hosts" ? record.values.hostCode : module === "equipment" ? record.values.live : record.values.platform}</span><h3>{record.values.brand || record.values.room || record.values.name}</h3></div></div>
                   <div className="record-details">{config.columns.slice(1).map(column => <div key={column.key}><small>{column.label}</small>{column.key === "flags" ? <div className="title-flag-toggles">{TITLE_FLAG_FIELDS.map(([field, label]) => <button type="button" key={field} className={`title-flag-toggle ${({...record.values, ...recordDrafts[recordDraftKey(division, "titles", record)]?.values})[field] === "1" ? "active" : ""}`} aria-pressed={({...record.values, ...recordDrafts[recordDraftKey(division, "titles", record)]?.values})[field] === "1"} onClick={() => toggleTitleFlag(record, field)}>{label}</button>)}</div> : module === "titles" && column.key === "title" ? <textarea className="inline-title-input" aria-label={`Sửa title ${record.values.brand || ""}`} value={({...record.values, ...recordDrafts[recordDraftKey(division, "titles", record)]?.values}).title || ""} onChange={event => updateTitleText(record, event.target.value)}/> : <span>{getDisplayValue(module, record, column.key)}</span>}</div>)}</div>
                   <div className="record-card-actions">{module !== "titles" && <button onClick={() => openEdit(record)}><Pencil size={15}/> Chỉnh sửa</button>}{canDelete && <button className="danger-action" onClick={() => handleDelete(record)}><Trash2 size={15}/> Xóa</button>}</div>
                 </article>)}</div>
                 <div className="panel-footer"><span>Hiển thị {filtered.length} / {records.length} bản ghi</span></div>
                 {module === "titles" && <div className="asset-notice"><LockKeyhole size={15}/> Title chỉ được sửa nội dung và thành phần ghép. Không thể thêm/xóa; sàn và thương hiệu được khóa.</div>}
                 {module === "hosts" && <div className="asset-notice"><ShieldCheck size={15}/> Danh sách mã host đang xem: {hostGroup === "ECO ID" ? "ECO" : "BAS"}.</div>}
-                {module === "equipment" && <div className="asset-notice"><HardDrive size={15}/> Danh sách được lưu theo division trong tab THIET_BI. Tab THONG_SO đã tạo và để trống để bổ sung cấu trúc sau.</div>}
+                {module === "equipment" && <div className="asset-notice"><HardDrive size={15}/> {equipmentView === "settings" ? "Thông số được lưu theo cấu trúc A:AJ trong tab THONG_SO." : "Danh sách thiết bị được lưu theo cấu trúc A:Z trong tab THIET_BI."}</div>}
               </section>
             )}
           </>}

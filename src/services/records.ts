@@ -40,8 +40,12 @@ const seed: Record<ModuleKey, RecordItem[]> = {
     { id: "host-003", rowNumber: 4, version: "demo-3", values: { name: "Nguyễn C", hostCode: "CPD013" } }
   ],
   equipment: [
-    { id: "equipment-001", rowNumber: 2, version: "demo-1", values: { name: "Micro không dây", type: "Âm thanh", model: "Shure BLX24", quantity: "2" } },
-    { id: "equipment-002", rowNumber: 3, version: "demo-2", values: { name: "Đèn LED", type: "Ánh sáng", model: "Godox SL60W", quantity: "4" } }
+    {
+      id: "equipment-001",
+      rowNumber: 2,
+      version: "demo-1",
+      values: { division: "CPD", room: "BAU 5", live: "Dr.G TTS", anydesk: "", ip: "", cam: "2 CAM ZVE-10", lens: "1 SIGMA 30\n1 SONY FE 50", dummy: "2", dummyCup: "2", pc: "1 BỘ PC I5", wifiCard: "", window: "10 Pro", ringLight: "1 BỘ", softbox: "2 CÁI 150", blackStand: "3", inoxStand: "2", camStand: "1", cStand: "1", backdrop: "1 XANH", mic: "1 RODE", mouse: "2", keyboard: "1 DÀY\n1 SỔ", capture: "1 EZCAP", hdmiCable: "2", micHdmiCable: "2", note: "" }
+    }
   ]
 };
 
@@ -66,16 +70,67 @@ const dataByDivision: Record<Division, Record<ModuleKey, RecordItem[]>> = {
   "P&G": structuredClone(seed)
 };
 dataByDivision["P&G"].schedules = dataByDivision["P&G"].schedules.map(record => ({ ...record, sourceId: "mega" }));
+const equipmentSettingsByDivision: Record<Division, RecordItem[]> = {
+  CPD: [{
+    id: "equipment-settings-001",
+    rowNumber: 2,
+    version: "demo-settings-1",
+    values: {
+      division: "CPD",
+      room: "BAU 5",
+      live: "Dr.G TTS",
+      cam1Resolution: "3840x2160",
+      cam1Fps: "Match Output FPS",
+      cam1Wb: "",
+      cam1TempFilter: "",
+      cam1Iso: "",
+      cam1Shutter: "",
+      cam1Profile: "",
+      cam1BlackLevel: "",
+      cam1Gamma: "",
+      cam1ColorMode: "",
+      cam1Saturation: "",
+      cam2Resolution: "1920x1080",
+      cam2Wb: "",
+      cam2TempFilter: "",
+      cam2Iso: "",
+      cam2Shutter: "",
+      cam2Profile: "",
+      cam2BlackLevel: "",
+      cam2Gamma: "",
+      cam2ColorMode: "",
+      cam2Fps: "Match Output FPS",
+      cam2Saturation: "",
+      leftLight: "",
+      leftLightWb: "",
+      rightLight: "",
+      rightLightWb: "",
+      ringLight: "",
+      videoEncoder: "H.264",
+      bitrate: "6000",
+      obsBase: "3840x2160",
+      obsOutput: "1920x1080",
+      commonFps: "30",
+      note: ""
+    }
+  }],
+  "P&G": []
+};
 
 const wait = (ms = 180) => new Promise(resolve => setTimeout(resolve, ms));
 
 export async function listRecords(module: ModuleKey, division: Division = "CPD", hostGroup = "ECO ID", forceRefresh = false): Promise<RecordItem[]> {
   if (isBackendEnabled) return listBackendRecords(module, division, hostGroup, forceRefresh);
+  if (module === "equipment" && hostGroup === "THONG_SO") {
+    return structuredClone(equipmentSettingsByDivision[division]);
+  }
   const rows = dataByDivision[division][module];
   const selectedRows = module === "hosts"
     ? rows.filter(item => hostGroup === "ECO ID"
       ? item.values.hostCode?.startsWith("ECO")
       : !item.values.hostCode?.startsWith("ECO"))
+    : module === "equipment"
+      ? rows.filter(item => (division === "P&G" ? "PNG" : "CPD") === item.values.division)
     : rows;
   return structuredClone(selectedRows);
 }
@@ -85,6 +140,16 @@ export async function saveRecord(module: ModuleKey, values: Record<string, strin
   await wait(260);
   if (module !== "hosts" && module !== "equipment" && !existing) {
     throw new Error("Chỉ có thể tạo mới mã host hoặc thiết bị.");
+  }
+  if (module === "equipment" && hostGroup === "THONG_SO") {
+    const settings = equipmentSettingsByDivision[division];
+    const next = existing
+      ? { ...existing, values: { ...existing.values, ...values }, version: `demo-settings-${Date.now()}` }
+      : { id: `equipment-settings-${Date.now()}`, rowNumber: settings.length + 2, version: `demo-settings-${Date.now()}`, values: { ...values } };
+    equipmentSettingsByDivision[division] = existing
+      ? settings.map(item => item.id === existing.id ? next : item)
+      : [next, ...settings];
+    return;
   }
   const data = dataByDivision[division];
   if (existing) {
@@ -151,6 +216,10 @@ export async function deleteRecord(module: ModuleKey, record: RecordItem, divisi
   await wait(220);
   if (module !== "hosts" && module !== "equipment") {
     throw new Error("Chỉ có thể xóa mã host hoặc thiết bị.");
+  }
+  if (module === "equipment" && hostGroup === "THONG_SO") {
+    equipmentSettingsByDivision[division] = equipmentSettingsByDivision[division].filter(item => item.id !== record.id);
+    return;
   }
   dataByDivision[division][module] = dataByDivision[division][module].filter(item => item.id !== record.id);
 }
