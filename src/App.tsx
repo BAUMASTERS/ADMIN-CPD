@@ -4,7 +4,8 @@ import {
   Database, FileText, FolderOpen, LockKeyhole, Menu, Moon,
   MoreHorizontal, Package, Pencil, Plus, Search, Sun, Trash2,
   Users, X, Check, Bell, Library, Clock3, Image, LayoutDashboard,
-  CircleHelp, ExternalLink, ShieldCheck, RefreshCw, HardDrive, LoaderCircle, AlertCircle
+  CircleHelp, ExternalLink, ShieldCheck, RefreshCw, HardDrive, LoaderCircle, AlertCircle,
+  SlidersHorizontal
 } from "lucide-react";
 import { listRecords, uploadRecordDrafts } from "./services/records";
 import {
@@ -31,6 +32,7 @@ import { equipmentSettingsConfig, moduleConfig, moduleKeys, type ModuleKey, type
 
 type Screen = "dashboard" | ModuleKey | "library" | "admin-users" | "livestream-checking" | "warning-checking";
 type Division = "CPD" | "P&G";
+type EquipmentSpecSection = "camera" | "lighting" | "stream";
 type DashboardLink = {
   key: Exclude<Screen, "dashboard">;
   label: string;
@@ -108,6 +110,18 @@ const CPD_BRAND_LABELS: Record<string, string> = {
   "OAP": "OAP",
   "DRG": "DR.G"
 };
+const EQUIPMENT_SPEC_SECTION_BY_FIELD: Partial<Record<string, EquipmentSpecSection>> = {
+  cam: "camera",
+  lens: "camera",
+  ringLight: "lighting",
+  softbox: "lighting",
+  capture: "stream"
+};
+const EQUIPMENT_SPEC_SECTIONS: Array<{ key: EquipmentSpecSection; label: string }> = [
+  { key: "camera", label: "Camera" },
+  { key: "lighting", label: "Đèn" },
+  { key: "stream", label: "OBS & phát" }
+];
 
 const icons = {
   schedules: CalendarDays,
@@ -463,7 +477,12 @@ export default function App() {
   const [toast, setToast] = useState("");
   const [toastTone, setToastTone] = useState<"success" | "error">("success");
   const [hostGroup, setHostGroup] = useState("ECO ID");
-  const [equipmentView, setEquipmentView] = useState<"devices" | "settings">("devices");
+  const [selectedEquipmentId, setSelectedEquipmentId] = useState<string | null>(null);
+  const [equipmentSpecsOpen, setEquipmentSpecsOpen] = useState(false);
+  const [equipmentSpecsLoading, setEquipmentSpecsLoading] = useState(false);
+  const [equipmentSpecsError, setEquipmentSpecsError] = useState("");
+  const [equipmentSpecsRecord, setEquipmentSpecsRecord] = useState<RecordItem | null>(null);
+  const [equipmentSpecsSection, setEquipmentSpecsSection] = useState<EquipmentSpecSection>("camera");
   const [scheduleHostRecords, setScheduleHostRecords] = useState<{ eco: RecordItem[]; cpd: RecordItem[] }>({
     eco: [],
     cpd: []
@@ -489,11 +508,9 @@ export default function App() {
 
   const isDataModule = moduleKeys.includes(screen as ModuleKey);
   const module = (isDataModule ? screen : "schedules") as ModuleKey;
-  const config = module === "equipment" && equipmentView === "settings"
-    ? equipmentSettingsConfig
-    : moduleConfig[module];
+  const config = moduleConfig[module];
   const effectiveHostGroup = module === "equipment"
-    ? (equipmentView === "settings" ? "THONG_SO" : "THIET_BI")
+    ? "THIET_BI"
     : module === "hosts" ? hostGroup : "";
   const canCreate = (module === "hosts" && division === "CPD") || module === "equipment";
   const canDelete = (module === "hosts" && division === "CPD") || module === "equipment";
@@ -512,6 +529,10 @@ export default function App() {
     setFilterPlatform("all");
     setFilterBrand("all");
   }, [screen, division]);
+
+  useEffect(() => {
+    setSelectedEquipmentId(null);
+  }, [division]);
 
   useEffect(() => {
     if (screen !== "dashboard") return;
@@ -557,18 +578,6 @@ export default function App() {
       setRecords([]);
     }
     let active = true;
-    if (module === "equipment" && equipmentView === "settings") {
-      listRecords("equipment", division, "THONG_SO")
-        .then(result => {
-          if (active) setRecords(result);
-        })
-        .catch(error => {
-          if (!active) return;
-          setRecords([]);
-          setToast(error instanceof Error ? error.message : "Không thể tải thông số.");
-        });
-      return () => { active = false; };
-    }
     loadAdminBootstrap(division, module, hostGroup)
       .then(bootstrap => {
         if (!active) return;
@@ -602,7 +611,7 @@ export default function App() {
         }
       });
     return () => { active = false; };
-  }, [module, isDataModule, division, hostGroup, equipmentView, effectiveHostGroup, adminSession]);
+  }, [module, isDataModule, division, hostGroup, effectiveHostGroup, adminSession]);
 
   useEffect(() => {
     if (screen !== "dashboard") return;
@@ -725,7 +734,7 @@ export default function App() {
     );
     const draftByKey = new Map(activeDrafts);
     const visibleRecords = records.flatMap(record => {
-      const key = recordDraftKey(division, module, record, hostGroup);
+      const key = recordDraftKey(division, module, record, effectiveHostGroup);
       const draft = draftByKey.get(key);
       if (draft?.operation === "delete") return [];
       return [draft?.values ? { ...record, values: { ...record.values, ...draft.values } } : record];
@@ -778,6 +787,14 @@ export default function App() {
       brandFilterKey(record.values.brand || "") === brandFilterKey(filterBrand);
     return matchesPlatform && matchesBrand;
   }), [displayedRecords, query, module, filterPlatform, filterBrand]);
+  const selectedEquipment = module === "equipment"
+    ? displayedRecords.find(record => record.id === selectedEquipmentId)
+    : undefined;
+  const equipmentSpecColumns = equipmentSettingsConfig.columns.filter(column => {
+    if (equipmentSpecsSection === "camera") return column.key.startsWith("cam1") || column.key.startsWith("cam2");
+    if (equipmentSpecsSection === "lighting") return ["leftLight", "leftLightWb", "rightLight", "rightLightWb", "ringLight"].includes(column.key);
+    return ["videoEncoder", "bitrate", "obsBase", "obsOutput", "commonFps", "note"].includes(column.key);
+  });
 
   const scheduleRecords = displayedRecords;
   const allDailySessionGroups = useMemo(() => groupScheduleKeepSessions(
@@ -866,7 +883,7 @@ export default function App() {
     if (!isDataModule) return;
     try {
       const activeHostGroup = module === "equipment"
-        ? effectiveHostGroup
+        ? "THIET_BI"
         : module === "hosts" ? hostGroup : module === "schedules" ? "ECO ID" : "";
       const refreshed = await listRecords(module, division, activeHostGroup, true);
       setRecords(refreshed);
@@ -903,6 +920,31 @@ export default function App() {
         : field.type === "select" ? (field.options?.[0] || "0") : ""
     ])));
     setFormOpen(true);
+  }
+
+  async function openEquipmentSpecs(record: RecordItem, section: EquipmentSpecSection) {
+    setEquipmentSpecsSection(section);
+    setEquipmentSpecsOpen(true);
+    setEquipmentSpecsLoading(true);
+    setEquipmentSpecsError("");
+    setEquipmentSpecsRecord(null);
+    const normalize = (value: string) => value.trim().toLocaleUpperCase("vi").replace(/\s+/g, " ");
+    try {
+      const settings = await listRecords("equipment", division, "THONG_SO");
+      const roomMatches = settings.filter(item =>
+        normalize(item.values.room || "") === normalize(record.values.room || "")
+      );
+      const live = normalize(record.values.live || "");
+      setEquipmentSpecsRecord(
+        roomMatches.find(item => live && normalize(item.values.live || "") === live) ||
+        roomMatches[0] ||
+        null
+      );
+    } catch (error) {
+      setEquipmentSpecsError(error instanceof Error ? error.message : "Không thể tải thông số phòng.");
+    } finally {
+      setEquipmentSpecsLoading(false);
+    }
   }
 
   async function openEdit(record: RecordItem) {
@@ -1192,6 +1234,7 @@ export default function App() {
 
   async function handleDelete(record: RecordItem) {
     if (!window.confirm(`Đánh dấu xóa ${config.singular}? Thay đổi chỉ được ghi lên dữ liệu sau khi bấm Upload data.`)) return;
+    if (module === "equipment" && selectedEquipmentId === record.id) setSelectedEquipmentId(null);
     const priorEntry = Object.entries(recordDrafts).find(([, draft]) =>
       draft.division === division &&
       draft.module === module &&
@@ -1462,7 +1505,7 @@ export default function App() {
         <div className="top-actions">
           <label className="division-picker"><span>Division</span><select value={division} onChange={event => setDivision(event.target.value as Division)}><option value="CPD" disabled={!canAccessDivision(adminSession?.role, "CPD")}>CPD</option><option value="P&G" disabled={!canAccessDivision(adminSession?.role, "P&G")}>P&amp;G</option></select><ChevronDown size={14}/></label>
           <button className="icon-button" aria-label="Thông báo"><Bell size={19}/></button>
-          {isDataModule && canCreate && <button className="create-button" onClick={openCreate} aria-label={`Tạo ${config.singular}`} title={`Tạo ${config.singular}`}><Plus size={17}/><span>Tạo {config.singular}</span></button>}
+          {isDataModule && canCreate && <button className="create-button mobile-create-button" onClick={openCreate} aria-label={`Tạo ${config.singular}`} title={`Tạo ${config.singular}`}><Plus size={17}/><span>Tạo {config.singular}</span></button>}
           <button className="icon-button theme-toggle" onClick={() => setTheme(current => current === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"} title={theme === "dark" ? "Giao diện sáng" : "Giao diện tối"}>{theme === "dark" ? <Sun size={19}/> : <Moon size={19}/>}</button>
         </div>
       </header>
@@ -1650,16 +1693,86 @@ export default function App() {
             ) : (
               <section className="data-panel">
                 <div className="panel-heading"><div><h2>{module === "titles" ? "Mẫu tiêu đề theo thương hiệu" : `Danh sách ${config.singular}`}</h2>
-                  {module === "equipment" && <div className="equipment-view-tabs" role="tablist" aria-label="Chọn danh sách thiết bị">
-                    <button type="button" className={equipmentView === "devices" ? "selected" : ""} onClick={() => setEquipmentView("devices")}>Thiết bị</button>
-                    <button type="button" className={equipmentView === "settings" ? "selected" : ""} onClick={() => setEquipmentView("settings")}>Thông số</button>
-                  </div>}
                 </div>
                   <div className="filters"><label className="table-search"><Search size={16}/><input placeholder="Tìm trong danh sách..." value={query} onChange={event => setQuery(event.target.value)}/></label>
                     {module === "titles" && <><label className="select-wrap"><select aria-label="Lọc title theo sàn" value={filterPlatform} onChange={event => setFilterPlatform(event.target.value)}><option value="all">Tất cả sàn</option><option value="TTS">TTS</option><option value="SHP">SHP</option></select><ChevronDown size={15}/></label><label className="select-wrap"><select aria-label="Lọc title theo brand" value={filterBrand} onChange={event => setFilterBrand(event.target.value)}><option value="all">Tất cả brand</option>{recordBrands.map(brand => <option key={brand} value={brand}>{brand}</option>)}</select><ChevronDown size={15}/></label></>}
                     {module === "hosts" && <label className="select-wrap"><select value={hostGroup} onChange={event => setHostGroup(event.target.value)}><option>ECO ID</option><option>CPD ID</option></select><ChevronDown size={15}/></label>}
                   </div>
                 </div>
+                {module === "equipment" ? selectedEquipment ? (
+                  <div className="equipment-room-detail">
+                    <div className="equipment-detail-heading">
+                      <button type="button" className="outline-button" onClick={() => setSelectedEquipmentId(null)}><ChevronLeft size={16}/> Danh sách phòng</button>
+                      <div className="equipment-detail-actions">
+                        <button type="button" className="outline-button" onClick={() => void openEquipmentSpecs(selectedEquipment, "camera")}><SlidersHorizontal size={15}/> Thông số phòng</button>
+                        <button type="button" className="outline-button" onClick={() => void openEdit(selectedEquipment)}><Pencil size={15}/> Chỉnh sửa</button>
+                        <button type="button" className="outline-button equipment-delete-button" onClick={() => void handleDelete(selectedEquipment)}><Trash2 size={15}/> Xóa</button>
+                      </div>
+                    </div>
+                    <div className="equipment-detail-title">
+                      <span className="equipment-division-tag">{selectedEquipment.values.division || division}</span>
+                      <div><h3>{selectedEquipment.values.room || "Phòng chưa đặt tên"}</h3><p>{selectedEquipment.values.live || "Chưa gán Live"}</p></div>
+                    </div>
+                    <div className="equipment-detail-grid">
+                      {config.columns.map(column => {
+                        const specSection = EQUIPMENT_SPEC_SECTION_BY_FIELD[column.key];
+                        const value = selectedEquipment.values[column.key] || "—";
+                        return specSection ? (
+                          <button
+                            type="button"
+                            key={column.key}
+                            className={`equipment-detail-field equipment-detail-field-link ${column.key === "note" ? "field-wide" : ""}`}
+                            onClick={() => void openEquipmentSpecs(selectedEquipment, specSection)}
+                            aria-label={`Mở thông số ${column.label} của phòng ${selectedEquipment.values.room || ""}`}
+                          >
+                            <small>{column.label}<ChevronRight size={13}/></small>
+                            <span>{value}</span>
+                          </button>
+                        ) : (
+                          <article key={column.key} className={column.key === "note" ? "equipment-detail-field field-wide" : "equipment-detail-field"}>
+                            <small>{column.label}</small>
+                            <span>{value}</span>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="equipment-room-grid">
+                    {filtered.map((record, index) => {
+                      const summaryFields = [
+                        ["CAM", record.values.cam],
+                        ["PC", record.values.pc],
+                        ["MIC", record.values.mic]
+                      ].filter(([, value]) => Boolean(value));
+                      return (
+                        <button
+                          type="button"
+                          className="equipment-room-card"
+                          key={record.id}
+                          onClick={() => setSelectedEquipmentId(record.id)}
+                          aria-label={`Mở chi tiết phòng ${record.values.room || ""}`}
+                        >
+                          <span className="equipment-room-card-top">
+                            <span className="equipment-room-number">{String(index + 1).padStart(2, "0")}</span>
+                            <span className="equipment-room-tags">
+                              <span className="equipment-division-tag">{record.values.division || division}</span>
+                              <span className="equipment-live-tag">{record.values.live || "Chưa gán Live"}</span>
+                            </span>
+                          </span>
+                          <span className="equipment-room-name">{record.values.room || "Phòng chưa đặt tên"}</span>
+                          <span className="equipment-room-location">Phòng vận hành · {record.values.division || division}</span>
+                          <span className="equipment-room-live">{record.values.live || "Chưa gán Live"}</span>
+                          {summaryFields.length > 0 && <span className="equipment-room-summary">
+                            {summaryFields.map(([label, value]) => <span key={label}><small>{label}</small><b>{value}</b></span>)}
+                          </span>}
+                          <span className="equipment-room-open">Xem chi tiết <ChevronRight size={15}/></span>
+                        </button>
+                      );
+                    })}
+                    {!filtered.length && <div className="empty-state"><Database size={25}/><b>Không có phòng</b><span>Thử từ khóa khác hoặc thêm phòng mới.</span></div>}
+                  </div>
+                ) : <>
                 <div className="desktop-table-wrap"><table className="data-table">
                   <thead><tr>{config.columns.map(column => <th key={column.key}>{column.label}</th>)}{module !== "titles" && <th>Thao tác</th>}</tr></thead>
                   <tbody>{filtered.map(record => <tr key={record.id}>
@@ -1672,14 +1785,15 @@ export default function App() {
                   </tr>)}</tbody>
                 </table>{!filtered.length && <div className="empty-state"><Database size={25}/><b>Không có dữ liệu</b><span>{canCreate ? "Thử từ khóa khác hoặc tạo mã host mới." : "Thử thay đổi từ khóa tìm kiếm."}</span></div>}</div>
                 <div className="mobile-record-list">{filtered.map(record => <article className="record-card" key={record.id}>
-                  <div className="record-card-top"><div><span className="record-overline">{module === "hosts" ? record.values.hostCode : module === "equipment" ? record.values.live : record.values.platform}</span><h3>{record.values.brand || record.values.room || record.values.name}</h3></div></div>
+                  <div className="record-card-top"><div><span className="record-overline">{module === "hosts" ? record.values.hostCode : record.values.platform}</span><h3>{record.values.brand || record.values.room || record.values.name}</h3></div></div>
                   <div className="record-details">{config.columns.slice(1).map(column => <div key={column.key}><small>{column.label}</small>{column.key === "flags" ? <div className="title-flag-toggles">{TITLE_FLAG_FIELDS.map(([field, label]) => <button type="button" key={field} className={`title-flag-toggle ${({...record.values, ...recordDrafts[recordDraftKey(division, "titles", record)]?.values})[field] === "1" ? "active" : ""}`} aria-pressed={({...record.values, ...recordDrafts[recordDraftKey(division, "titles", record)]?.values})[field] === "1"} onClick={() => toggleTitleFlag(record, field)}>{label}</button>)}</div> : module === "titles" && column.key === "title" ? <textarea className="inline-title-input" aria-label={`Sửa title ${record.values.brand || ""}`} value={({...record.values, ...recordDrafts[recordDraftKey(division, "titles", record)]?.values}).title || ""} onChange={event => updateTitleText(record, event.target.value)}/> : <span>{getDisplayValue(module, record, column.key)}</span>}</div>)}</div>
                   <div className="record-card-actions">{module !== "titles" && <button onClick={() => openEdit(record)}><Pencil size={15}/> Chỉnh sửa</button>}{canDelete && <button className="danger-action" onClick={() => handleDelete(record)}><Trash2 size={15}/> Xóa</button>}</div>
                 </article>)}</div>
+                </>}
                 <div className="panel-footer"><span>Hiển thị {filtered.length} / {records.length} bản ghi</span></div>
                 {module === "titles" && <div className="asset-notice"><LockKeyhole size={15}/> Title chỉ được sửa nội dung và thành phần ghép. Không thể thêm/xóa; sàn và thương hiệu được khóa.</div>}
                 {module === "hosts" && <div className="asset-notice"><ShieldCheck size={15}/> Danh sách mã host đang xem: {hostGroup === "ECO ID" ? "ECO" : "BAS"}.</div>}
-                {module === "equipment" && <div className="asset-notice"><HardDrive size={15}/> {equipmentView === "settings" ? "Thông số được lưu theo cấu trúc A:AJ trong tab THONG_SO." : "Danh sách thiết bị được lưu theo cấu trúc A:Z trong tab THIET_BI."}</div>}
+                {module === "equipment" && <div className="asset-notice"><HardDrive size={15}/> Danh sách thiết bị được lưu theo A:Z trong tab THIET_BI; thông số chi tiết mở theo từng phòng từ THONG_SO.</div>}
               </section>
             )}
           </>}
@@ -1736,6 +1850,30 @@ export default function App() {
         })}
       </nav>
 
+      {equipmentSpecsOpen && <div className="equipment-spec-overlay" role="presentation" onMouseDown={event => {
+        if (event.target === event.currentTarget) setEquipmentSpecsOpen(false);
+      }}>
+        <section className="equipment-spec-window" role="dialog" aria-modal="true" aria-labelledby="equipment-spec-title">
+          <header className="equipment-spec-header">
+            <div><span className="eyebrow"><span/> THÔNG SỐ PHÒNG</span><h2 id="equipment-spec-title">{selectedEquipment?.values.room || "Phòng"}</h2><p>{selectedEquipment?.values.live || "Thông số thiết bị"}</p></div>
+            <button type="button" className="icon-button" aria-label="Đóng thông số" onClick={() => setEquipmentSpecsOpen(false)}><X size={19}/></button>
+          </header>
+          <nav className="equipment-spec-tabs" aria-label="Nhóm thông số">
+            {EQUIPMENT_SPEC_SECTIONS.map(section => <button key={section.key} type="button" className={equipmentSpecsSection === section.key ? "selected" : ""} onClick={() => setEquipmentSpecsSection(section.key)}>{section.label}</button>)}
+          </nav>
+          <div className="equipment-spec-content">
+            {equipmentSpecsLoading ? <div className="equipment-spec-state"><LoaderCircle className="upload-spinner" size={22}/><span>Đang tải thông số phòng...</span></div>
+              : equipmentSpecsError ? <div className="equipment-spec-state equipment-spec-error" role="alert">{equipmentSpecsError}</div>
+              : !equipmentSpecsRecord ? <div className="equipment-spec-state">Chưa có thông số cho phòng và Live này trong tab THONG_SO.</div>
+              : equipmentSpecsSection === "camera" ? <div className="equipment-spec-camera-grid">
+                {(["cam1", "cam2"] as const).map((camera, index) => <section className="equipment-spec-group" key={camera}>
+                  <h3>Camera {index + 1}</h3>
+                  <div className="equipment-spec-grid">{equipmentSpecColumns.filter(column => column.key.startsWith(camera)).map(column => <article key={column.key}><small>{column.label}</small><b>{equipmentSpecsRecord.values[column.key] || "—"}</b></article>)}</div>
+                </section>)}
+              </div> : <div className="equipment-spec-grid">{equipmentSpecColumns.map(column => <article key={column.key}><small>{column.label}</small><b>{equipmentSpecsRecord.values[column.key] || "—"}</b></article>)}</div>}
+          </div>
+        </section>
+      </div>}
       {formOpen && <div className="form-overlay"><form className="record-form" onSubmit={handleSave}>
         <div className="form-header"><div><span className="eyebrow">{division} · QUẢN LÝ DỮ LIỆU</span><h2>{editing ? "Cập nhật bản ghi" : `Tạo ${config.singular} mới`}</h2><p>Lưu nháp trên giao diện; bấm Upload data để ghi thay đổi. {module === "backgrounds" ? "Chỉ cập nhật tài nguyên của record brand đã có." : module === "titles" ? "Chỉ sửa title và các tùy chọn ghép." : module === "hosts" ? "Thông tin host mới sẽ được tạo khi upload." : module === "equipment" ? "Thông tin thiết bị được phân chia theo division." : "Lịch import chỉ cho phép sửa các trường vận hành."}</p></div><button type="button" className="icon-button" onClick={() => setFormOpen(false)} aria-label="Đóng"><X/></button></div>
         <div className="form-content">

@@ -182,6 +182,7 @@ export const equipmentSettingsConfig: ModuleConfig = {
     { key: "cam2Gamma", label: "CAM 2 GAMMA" },
     { key: "cam2ColorMode", label: "CAM 2 COLOR MODE" },
     { key: "cam2Fps", label: "CAM 2 FPS" },
+    { key: "cam2Saturation", label: "CAM 2 SATURATION" },
     { key: "leftLight", label: "ĐÈN TRÁI" },
     { key: "leftLightWb", label: "WB ĐÈN TRÁI" },
     { key: "rightLight", label: "ĐÈN PHẢI" },
