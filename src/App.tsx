@@ -3,9 +3,9 @@ import {
   ArrowUp, CalendarDays, ChevronDown, ChevronLeft, ChevronRight,
   Database, FileText, FolderOpen, LockKeyhole, Menu, Moon,
   MoreHorizontal, Package, Pencil, Plus, Search, Sun, Trash2,
-  Users, X, Check, Bell, Library, Clock3, Image, LayoutDashboard,
+  Users, X, Check, Bell, Library, Image, LayoutDashboard,
   CircleHelp, ExternalLink, ShieldCheck, RefreshCw, HardDrive, LoaderCircle, AlertCircle,
-  SlidersHorizontal
+  SlidersHorizontal, LogOut
 } from "lucide-react";
 import { listRecords, uploadRecordDrafts } from "./services/records";
 import {
@@ -30,7 +30,7 @@ import {
 } from "./services/api";
 import { equipmentSettingsConfig, moduleConfig, moduleKeys, type ModuleKey, type RecordItem, type ThemeMode } from "./types";
 
-type Screen = "dashboard" | ModuleKey | "library" | "admin-users" | "livestream-checking" | "warning-checking";
+type Screen = "dashboard" | ModuleKey | "library" | "admin-users" | "warning-checking";
 type Division = "CPD" | "P&G";
 type EquipmentSpecSection = "camera" | "lighting" | "stream";
 type DashboardLink = {
@@ -48,7 +48,6 @@ const dashboardLinks: DashboardLink[] = [
   { key: "hosts", label: "Mã host", description: "Tên và mã host", Icon: Users, cpdOnly: true },
   { key: "equipment", label: "Quản lý thiết bị", description: "Danh sách và số lượng thiết bị", Icon: HardDrive },
   { key: "library", label: "Thư viện", description: "Sheet và tài liệu dùng chung", Icon: Library },
-  { key: "livestream-checking", label: "Livestream Checking", description: "Kiểm tra phiên live", Icon: Clock3, comingSoon: true },
   { key: "warning-checking", label: "Warning Checking", description: "Theo dõi cảnh báo", Icon: CircleHelp, comingSoon: true },
   { key: "admin-users", label: "Tài khoản admin", description: "Tài khoản và hồ sơ của bạn", Icon: ShieldCheck }
 ];
@@ -566,6 +565,8 @@ export default function App() {
     username: "", password: "", name: "", role: "admincpd", avatar: "", active: true
   });
   const [profileDraft, setProfileDraft] = useState({ password: "", avatar: "" });
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [logoutPending, setLogoutPending] = useState(false);
 
   const isDataModule = moduleKeys.includes(screen as ModuleKey);
   const module = (isDataModule ? screen : "schedules") as ModuleKey;
@@ -892,7 +893,7 @@ export default function App() {
   }).length;
   const screenTitle = isDataModule ? config.title
     : screen === "dashboard" ? "Tổng quan" : screen === "library" ? "Thư viện" : screen === "admin-users" ? "Tài khoản admin"
-      : screen === "livestream-checking" ? "Livestream Checking" : "Warning Checking";
+      : "Warning Checking";
   const visibleLibrary = library.filter(item => libraryFilter === "all" || item.division === libraryFilter);
   const ownAccount = accounts.find(account =>
     account.username === (isBackendEnabled ? adminSession?.username : undefined)
@@ -961,9 +962,11 @@ export default function App() {
   }
 
   async function handleLogout() {
+    setLogoutPending(true);
     try {
       await logoutAdmin();
     } catch (error) {
+      setToastTone("error");
       setToast(error instanceof Error ? error.message : "Không thể xác nhận đăng xuất với Apps Script.");
     } finally {
       clearAdminSession(true);
@@ -971,6 +974,8 @@ export default function App() {
       setRecords([]);
       setDashboardSchedules([]);
       setRecordDrafts({});
+      setLogoutConfirmOpen(false);
+      setLogoutPending(false);
     }
   }
 
@@ -1584,9 +1589,7 @@ export default function App() {
               {(["CPD", "P&G"] as Division[]).map(option => <button key={option} className={division === option ? "selected" : ""} disabled={!canAccessDivision(adminSession?.role, option)} onClick={() => { setDivision(option); setWorkspaceOpen(false); }}><span className="workspace-avatar">{option === "CPD" ? "C" : "P"}</span><span><b>{option} MASTER</b><small>{division === option ? "Đang làm việc" : canAccessDivision(adminSession?.role, option) ? "Chuyển division" : "Không có quyền"}</small></span>{canAccessDivision(adminSession?.role, option) && <Check size={15}/>}</button>)}
             </div>}
           </div>
-          <div className="nav-caption">KHÔNG GIAN LÀM VIỆC</div>
           <nav className="side-nav">{navButton("dashboard", "Tổng quan", LayoutDashboard)}</nav>
-          <div className="nav-caption secondary-nav-caption">QUẢN LÝ DỮ LIỆU</div>
           <nav className="side-nav">
             {moduleKeys.map(key => navButton(
               key,
@@ -1597,16 +1600,11 @@ export default function App() {
             ))}
             {navButton("library", "Thư viện", Library)}
           </nav>
-          <div className="nav-caption secondary-nav-caption">KIỂM TRA</div>
-          <nav className="side-nav">
-            {navButton("livestream-checking", "Livestream Checking", Clock3, "Sắp có")}
-            {navButton("warning-checking", "Warning Checking", CircleHelp, "Sắp có")}
-          </nav>
-          <div className="nav-caption secondary-nav-caption">QUẢN TRỊ</div>
+          <nav className="side-nav">{navButton("warning-checking", "Warning Checking", CircleHelp, "Sắp có")}</nav>
           <nav className="side-nav">{navButton("admin-users", "Tài khoản admin", ShieldCheck)}</nav>
           <div className="sidebar-bottom">
             <div className={`connection-card ${isBackendEnabled ? "backend-connection" : "demo-connection"}`}><span className="connection-dot"/><span className="sidebar-copy"><b>{isBackendEnabled ? "Đã kết nối Apps Script" : "Chế độ giao diện demo"}</b></span></div>
-            <button className="profile-button" onClick={() => isBackendEnabled ? void handleLogout() : setDemoRole(current => current === "superadmin" ? "admincpd" : "superadmin")} title={isBackendEnabled ? "Đăng xuất" : "Chuyển vai trò mô phỏng"}>
+            <button className="profile-button" onClick={() => isBackendEnabled ? setLogoutConfirmOpen(true) : setDemoRole(current => current === "superadmin" ? "admincpd" : "superadmin")} title={isBackendEnabled ? "Đăng xuất" : "Chuyển vai trò mô phỏng"}>
               <span className="profile-avatar">{activeProfile?.avatar ? <img className="account-avatar-image" src={activeProfile.avatar} alt=""/> : isBackendEnabled ? (adminSession?.username.slice(0, 2).toUpperCase() || "AD") : "AD"}</span><span className="sidebar-copy"><b>{activeProfile?.name || (isBackendEnabled ? adminSession?.username : "Admin CPD")}</b><small>{isBackendEnabled ? `${getRoleLabel(adminSession?.role || "admincpd")} · Đăng xuất` : `${getRoleLabel(demoRole)} · mô phỏng`}</small></span>
               <MoreHorizontal size={18}/>
             </button>
@@ -1868,8 +1866,8 @@ export default function App() {
             <div className="asset-notice"><LockKeyhole size={15}/> Danh sách chỉ xem với Admin. Nút quản lý mô phỏng quyền Superadmin; chưa áp dụng phân quyền thật.</div>
           </section>}
 
-          {(screen === "livestream-checking" || screen === "warning-checking") && <section className="future-panel">
-            <div className="future-icon"><Clock3 size={28}/></div><span className="status status-amber">SẮP PHÁT TRIỂN</span><h2>{screenTitle}</h2>
+          {screen === "warning-checking" && <section className="future-panel">
+            <div className="future-icon"><CircleHelp size={28}/></div><span className="status status-amber">SẮP PHÁT TRIỂN</span><h2>{screenTitle}</h2>
             <p>Phân hệ này được giữ chỗ trong giao diện để triển khai ở giai đoạn sau. Hiện chưa có thao tác hoặc dữ liệu thật.</p>
             <button className="outline-button" onClick={() => setScreen("schedules")}><CalendarDays size={16}/> Quay lại lịch live</button>
           </section>}
@@ -1907,6 +1905,21 @@ export default function App() {
         })}
       </nav>
 
+      {logoutConfirmOpen && <div className="logout-confirm-overlay" role="presentation" onMouseDown={event => {
+        if (event.target === event.currentTarget && !logoutPending) setLogoutConfirmOpen(false);
+      }}>
+        <section className="logout-confirm-card" role="dialog" aria-modal="true" aria-labelledby="logout-confirm-title" tabIndex={-1} autoFocus onKeyDown={event => {
+          if (event.key === "Escape" && !logoutPending) setLogoutConfirmOpen(false);
+        }}>
+          <span className="logout-confirm-icon"><LogOut size={20}/></span>
+          <h2 id="logout-confirm-title">Đăng xuất?</h2>
+          <p>Bạn có chắc muốn kết thúc phiên làm việc hiện tại không?</p>
+          <div className="logout-confirm-actions">
+            <button type="button" className="outline-button" disabled={logoutPending} onClick={() => setLogoutConfirmOpen(false)}>Ở lại</button>
+            <button type="button" className="logout-confirm-button" disabled={logoutPending} onClick={() => void handleLogout()}><LogOut size={15}/>{logoutPending ? "Đang đăng xuất..." : "Đăng xuất"}</button>
+          </div>
+        </section>
+      </div>}
       {equipmentSpecsOpen && <div className="equipment-spec-overlay" role="presentation" onMouseDown={event => {
         if (event.target === event.currentTarget) setEquipmentSpecsOpen(false);
       }}>

@@ -1691,6 +1691,95 @@ body{
 @media(max-width:760px){
   :root .auth-showcase-copy h2{font-size:24px}
 }
+:root .side-nav + .side-nav{margin-top:16px}
+.logout-confirm-overlay{
+  position:fixed;
+  inset:0;
+  z-index:80;
+  display:grid;
+  place-items:center;
+  padding:20px;
+  background:#080b10a8;
+  backdrop-filter:blur(7px);
+  -webkit-backdrop-filter:blur(7px);
+}
+.logout-confirm-card{
+  width:min(420px,100%);
+  display:grid;
+  justify-items:center;
+  gap:12px;
+  padding:28px;
+  border:1px solid var(--border);
+  border-radius:20px;
+  background:var(--surface);
+  box-shadow:0 24px 80px #0007;
+  text-align:center;
+}
+.logout-confirm-icon{
+  width:48px;
+  height:48px;
+  display:grid;
+  place-items:center;
+  border:1px solid color-mix(in srgb,var(--red) 28%,var(--border));
+  border-radius:15px;
+  background:color-mix(in srgb,var(--red) 12%,var(--surface-2));
+  color:var(--red);
+}
+.logout-confirm-card h2{margin:2px 0 0;font-size:19px}
+.logout-confirm-card p{max-width:330px;margin:0;color:var(--muted);font-size:12px;line-height:1.6}
+.logout-confirm-actions{display:flex;justify-content:center;gap:9px;width:100%;margin-top:7px}
+.logout-confirm-actions button{min-width:120px;height:40px}
+.logout-confirm-button{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  padding:0 13px;
+  border:1px solid color-mix(in srgb,var(--red) 65%,var(--border));
+  border-radius:10px;
+  background:var(--red);
+  color:#fff;
+  font-size:11px;
+  font-weight:700;
+}
+.logout-confirm-button:hover{filter:brightness(1.08)}
+@media(max-width:760px){
+  .logout-confirm-card{padding:24px 19px}
+  .logout-confirm-actions button{flex:1;min-width:0}
+}
+:root[data-theme="dark"]{
+  --bg:#1e1e1e;
+  --surface:#252526;
+  --surface-2:#2d2d30;
+  --surface-3:#38383d;
+  --text:#d4d4d4;
+  --muted:#a6a6a6;
+  --subtle:#85858d;
+  --border:#3c3c43;
+  --accent:#9abde2;
+  --accent-strong:#587da3;
+  --accent-soft:#2b3847;
+  --ice-blue:#9abde2;
+  --blue:#83b4e9;
+  --green:#82b69a;
+  --red:#d9848c;
+  --amber:#d0ad73;
+  --shadow:0 20px 60px #0009;
+  --palette-velvet:#c08491;
+  --palette-cosmic:#83aee2;
+  --palette-sky:#72b8b0;
+  --palette-celestial:#a494d4;
+  --button-fill:linear-gradient(112deg,#3c617b 0%,#4a6382 57%,#60577f 100%);
+  --button-hover:linear-gradient(112deg,#496f8b 0%,#577395 57%,#70638f 100%);
+  --auth-panel:linear-gradient(150deg,#252526 0%,#252a30 58%,#2a2831 100%);
+}
+:root[data-theme="dark"] body{
+  background-image:
+    radial-gradient(ellipse at 8% 0%,color-mix(in srgb,var(--palette-cosmic) 6%,transparent),transparent 42%),
+    radial-gradient(ellipse at 100% 100%,color-mix(in srgb,var(--palette-celestial) 4%,transparent),transparent 40%),
+    linear-gradient(135deg,#1e1e1e,#202124 65%,#222126);
+  background-attachment:fixed;
+}
 @media(max-width:760px){
   .background-grid{gap:12px;padding:4px 12px 15px}
   .background-preview-grid{height:170px}

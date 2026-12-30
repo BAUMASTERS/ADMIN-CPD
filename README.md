@@ -118,15 +118,15 @@ ADMIN-CPD/
 
 ## 6. Các luồng và quy tắc dữ liệu chính
 
-- Modules hiện có: Lịch, Background, Title, Mã host và Quản lý thiết bị. Lịch CPD có giao diện theo ngày; các thay đổi được lưu nháp trên giao diện trước khi upload.
+- Modules hiện có: Lịch, Background, Title, Mã host và Quản lý thiết bị. Livestream Checking đã được gỡ; Lịch CPD có giao diện theo ngày, thay đổi được lưu nháp trên giao diện trước khi upload.
 - Nút `Upload data` gửi nháp của division hiện tại. Trong lúc gửi, giao diện bị khóa và hiển thị hộp tiến trình; kết quả thành công/thất bại xuất hiện ngay trong hộp đó. Nháp upload lỗi được giữ lại để thử lại.
 - Title chỉ sửa nội dung và các thành phần ghép của record sẵn có; không thêm/xóa hoặc đổi sàn/thương hiệu. Title được chỉnh trực tiếp trong danh sách. TTS có kiểm tra giới hạn 32 ký tự sau ghép; Shopee kiểm tra các cụm từ bị chặn trong giao diện.
 - Background chỉ cập nhật record có sẵn. Nút mở thư mục Drive; không tải file lên Drive tự động.
 - Thiết bị dùng bố cục tab `THIET_BI` từ cột A đến Z: DIVISION, Room, Live, ANYDESK, IP và các thông tin camera, đèn, phụ kiện. P&G được lưu là `PNG` trong sheet.
 - Trong module Quản lý thiết bị, mở chi tiết phòng rồi bấm vào CAM/LENS, đèn hoặc nút `Thông số phòng` để mở cửa sổ con lấy dữ liệu tương ứng từ `THONG_SO` cột A:AJ. Thông số camera được ghép theo ROOM và ưu tiên khớp LIVE.
-- Lịch được cache theo tài khoản/division trong `sessionStorage` tối đa 24 giờ để mở nhanh. Background, Title, Host và Thiết bị chỉ cache tối đa 5 phút; khi mở lại module sau thời gian này, ứng dụng tự tải dữ liệu mới. Đăng xuất chỉ giữ cache Lịch. Có thể bấm `Tải lại` để bỏ cache và yêu cầu dữ liệu mới ngay.
+- Lịch được cache theo tài khoản/division trong `sessionStorage` tối đa 24 giờ để mở nhanh. Background, Title, Host và Thiết bị cache tối đa 30 phút; khi mở lại module sau thời gian này, ứng dụng tự tải dữ liệu mới. Đăng xuất chỉ giữ cache Lịch. Có thể bấm `Tải lại` để bỏ cache và yêu cầu dữ liệu mới ngay.
 - Quyền `admincpd` chỉ truy cập CPD; `adminpng` chỉ truy cập P&G; `superadmin` có quyền cả hai và quản trị tài khoản/thư viện.
-- Dashboard và các module tải dữ liệu theo nhu cầu. Livestream Checking và Warning Checking hiện là mục giữ chỗ, chưa có nghiệp vụ.
+- Dashboard và các module tải dữ liệu theo nhu cầu. Warning Checking hiện là mục giữ chỗ, chưa có nghiệp vụ.
 
 ### Google Sheets đang được backend sử dụng
 
