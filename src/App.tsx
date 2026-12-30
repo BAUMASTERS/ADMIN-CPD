@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState, type FormEvent, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent } from "react";
 import {
   ArrowUp, CalendarDays, ChevronDown, ChevronLeft, ChevronRight,
   Database, FileText, FolderOpen, LockKeyhole, Menu, Moon,
@@ -12,6 +12,7 @@ import {
   clearAdminSession,
   deleteAdminAccount,
   deleteAdminLibraryItem,
+  getReadCacheExpiresAt,
   getAdminSession,
   isBackendEnabled,
   listAdminAccounts,
@@ -83,6 +84,7 @@ type LibraryItem = {
 type AdminAccount = { username: string; role: AdminRole; active: boolean; name?: string; avatar?: string; provisioned?: boolean };
 const CPD_BRANDS = ["3CE", "MNY", "GAR", "OAP", "DR.G"];
 const DEFAULT_LIVE_ROOMS = ["BAU", "CPD LED", "LED70"];
+const CACHE_REFRESH_WARNING_MS = 2 * 60 * 1000;
 const CPD_LIVE_ROOMS = [
   "CPD LED", "BAU PREMIUM", "LED 70", "LED 70BVC",
   "LED 130BVC", "BAU", "LED 110 T1", "LED 50 T1"
@@ -324,6 +326,29 @@ function getRoleLabel(role: AdminRole) {
   return role === "admincpd" ? "Admin CPD" : "Admin P&G";
 }
 
+function SeasonalLayer() {
+  const quarter = Math.floor(new Date().getMonth() / 3) + 1;
+  const symbols = ["", "✿", "✿", "🍁", "❄"];
+  const symbol = symbols[quarter] || "✿";
+  return (
+    <div className={`seasonal-layer season-q${quarter}`} aria-hidden="true">
+      {Array.from({ length: 18 }, (_, index) => (
+        <span
+          key={index}
+          style={{
+            left: `${(index * 37 + 7) % 100}%`,
+            animationDelay: `${-((index * 13) % 22)}s`,
+            animationDuration: `${18 + (index * 7) % 16}s`,
+            "--fall-drift": `${((index * 29) % 120) - 60}px`
+          } as CSSProperties}
+        >
+          {symbol}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 const SHOPEE_BLOCKED_TITLE_TERMS = [
   "số 1", "duy nhất", "tốt nhất", "hoàn tiền 100%", "chắc chắn hết",
   "cam kết chữa khỏi", "trị dứt điểm", "chuyển khoản", "ck", "ngân hàng",
@@ -536,6 +561,9 @@ export default function App() {
   const [recordDrafts, setRecordDrafts] = useState<Record<string, RecordDraft>>({});
   const [toast, setToast] = useState("");
   const [toastTone, setToastTone] = useState<"success" | "error">("success");
+  const [cacheRefreshWarning, setCacheRefreshWarning] = useState(false);
+  const [cacheRevision, setCacheRevision] = useState(0);
+  const [deferredRefreshCacheKey, setDeferredRefreshCacheKey] = useState<string | null>(null);
   const [hostGroup, setHostGroup] = useState("ECO ID");
   const [selectedEquipmentId, setSelectedEquipmentId] = useState<string | null>(null);
   const [equipmentSpecsOpen, setEquipmentSpecsOpen] = useState(false);
@@ -567,13 +595,18 @@ export default function App() {
   const [profileDraft, setProfileDraft] = useState({ password: "", avatar: "" });
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [logoutPending, setLogoutPending] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
 
   const isDataModule = moduleKeys.includes(screen as ModuleKey);
   const module = (isDataModule ? screen : "schedules") as ModuleKey;
   const config = moduleConfig[module];
   const effectiveHostGroup = module === "equipment"
-    ? "THIET_BI"
-    : module === "hosts" ? hostGroup : "";
+    ? ""
+    : module === "hosts" ? hostGroup : module === "schedules" ? "ECO ID" : "";
+  const moduleCacheKey = adminSession
+    ? `records:${adminSession.username}:${division}:${module}:${effectiveHostGroup}`
+    : "";
   const canCreate = (module === "hosts" && division === "CPD") || module === "equipment";
   const canDelete = (module === "hosts" && division === "CPD") || module === "equipment";
   const canManageLibrary = isBackendEnabled ? adminSession?.role === "superadmin" : demoRole === "superadmin";
@@ -640,7 +673,7 @@ export default function App() {
       setRecords([]);
     }
     let active = true;
-    loadAdminBootstrap(division, module, hostGroup)
+    loadAdminBootstrap(division, module, effectiveHostGroup)
       .then(bootstrap => {
         if (!active) return;
         const hostsEco = bootstrap.hostsEco || [];
@@ -661,6 +694,7 @@ export default function App() {
           ...record,
           id: record.id || `${record.sourceId || "record"}:${record.rowNumber}`
         })));
+        setCacheRevision(revision => revision + 1);
       })
       .catch(error => {
         if (!active) return;
@@ -675,6 +709,67 @@ export default function App() {
       });
     return () => { active = false; };
   }, [module, isDataModule, division, hostGroup, effectiveHostGroup, adminSession]);
+
+  useEffect(() => {
+    if (!isDataModule || !isBackendEnabled || !adminSession) {
+      setCacheRefreshWarning(false);
+      return;
+    }
+    const expiresAt = getReadCacheExpiresAt(moduleCacheKey);
+    if (!expiresAt) {
+      setCacheRefreshWarning(false);
+      return;
+    }
+    const warningTimer = window.setTimeout(
+      () => setCacheRefreshWarning(true),
+      Math.max(0, expiresAt - Date.now() - CACHE_REFRESH_WARNING_MS)
+    );
+    const refreshTimer = window.setTimeout(() => {
+      if (uploadingDrafts) {
+        setCacheRefreshWarning(true);
+        setDeferredRefreshCacheKey(moduleCacheKey);
+      } else {
+        setCacheRefreshWarning(false);
+        void refreshModuleData(true);
+      }
+    }, Math.max(0, expiresAt - Date.now()));
+    return () => {
+      window.clearTimeout(warningTimer);
+      window.clearTimeout(refreshTimer);
+    };
+  }, [moduleCacheKey, module, isDataModule, cacheRevision, uploadingDrafts]);
+
+  useEffect(() => {
+    if (!deferredRefreshCacheKey) return;
+    if (deferredRefreshCacheKey !== moduleCacheKey) {
+      setDeferredRefreshCacheKey(null);
+      setCacheRefreshWarning(false);
+      return;
+    }
+    if (uploadingDrafts) return;
+    const expiredCacheKey = deferredRefreshCacheKey;
+    setDeferredRefreshCacheKey(null);
+    const expiresAt = getReadCacheExpiresAt(expiredCacheKey);
+    if (!expiresAt || expiresAt <= Date.now()) void refreshModuleData(true);
+  }, [deferredRefreshCacheKey, uploadingDrafts, moduleCacheKey]);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const closeOnOutsideClick = (event: Event) => {
+      if (event.target instanceof Node && !accountMenuRef.current?.contains(event.target)) {
+        setAccountMenuOpen(false);
+      }
+    };
+    const closeOnEscape = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setAccountMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [accountMenuOpen]);
 
   useEffect(() => {
     if (screen !== "dashboard") return;
@@ -899,6 +994,8 @@ export default function App() {
     account.username === (isBackendEnabled ? adminSession?.username : undefined)
   ) || accounts.find(account => account.role === demoRole);
   const activeProfile = ownAccount;
+  const activeProfileName = activeProfile?.name || (isBackendEnabled ? adminSession?.username : "Admin CPD");
+  const activeProfileInitials = activeProfileName?.slice(0, 2).toUpperCase() || "AD";
 
   function toggleWorkspaceMenu(event: MouseEvent<HTMLButtonElement>) {
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -943,21 +1040,22 @@ export default function App() {
     }
   }
 
-  async function refreshModuleData() {
+  async function refreshModuleData(automatic = false) {
     if (!isDataModule) return;
+    setCacheRefreshWarning(false);
     try {
-      const activeHostGroup = module === "equipment"
-        ? "THIET_BI"
-        : module === "hosts" ? hostGroup : module === "schedules" ? "ECO ID" : "";
-      const refreshed = await listRecords(module, division, activeHostGroup, true);
+      const refreshed = await listRecords(module, division, effectiveHostGroup, true);
       setRecords(refreshed);
       if (module === "schedules" && division === "CPD") {
         const ecoHosts = await listRecords("hosts", division, "ECO ID", true);
         setScheduleHostRecords({ eco: ecoHosts, cpd: [] });
       }
-      setToast("Đã tải lại dữ liệu mới nhất.");
+      setCacheRevision(revision => revision + 1);
+      setToast(automatic ? `Dữ liệu ${config.title} đã được tự động làm mới.` : "Đã tải lại dữ liệu mới nhất.");
+      setToastTone("success");
     } catch (error) {
       setToast(error instanceof Error ? error.message : "Không thể tải lại dữ liệu.");
+      setToastTone("error");
     }
   }
 
@@ -1272,7 +1370,9 @@ export default function App() {
       if (uploadedKeys.length) {
         setUploadStage("Đang xác nhận dữ liệu đã cập nhật");
         try {
-            setRecords(await listRecords(module, division, effectiveHostGroup, true));
+          const updatedRecords = await listRecords(module, division, effectiveHostGroup, true);
+          setRecords(updatedRecords);
+          setCacheRevision(revision => revision + 1);
         } catch (error) {
           refreshError = error instanceof Error ? error.message : "Lỗi không xác định.";
         }
@@ -1563,6 +1663,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      <SeasonalLayer/>
       <header className="topbar">
         <button className="icon-button mobile-only" onClick={() => setMobileMenu(!mobileMenu)} aria-label="Mở menu"><Menu/></button>
         <a className="brand" href="#" onClick={event => { event.preventDefault(); setScreen("dashboard"); }}>
@@ -1575,6 +1676,36 @@ export default function App() {
           <button className="icon-button" aria-label="Thông báo"><Bell size={19}/></button>
           {isDataModule && canCreate && <button className="create-button mobile-create-button" onClick={openCreate} aria-label={`Tạo ${config.singular}`} title={`Tạo ${config.singular}`}><Plus size={17}/><span>Tạo {config.singular}</span></button>}
           <button className="icon-button theme-toggle" onClick={() => setTheme(current => current === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "Chuyển sang giao diện sáng" : "Chuyển sang giao diện tối"} title={theme === "dark" ? "Giao diện sáng" : "Giao diện tối"}>{theme === "dark" ? <Sun size={19}/> : <Moon size={19}/>}</button>
+          <div className="header-account" ref={accountMenuRef}>
+            <div className="header-profile-summary">
+              <span className="header-profile-avatar">{activeProfile?.avatar ? <img className="account-avatar-image" src={activeProfile.avatar} alt=""/> : activeProfileInitials}</span>
+              <span className="header-profile-copy"><b>{activeProfileName}</b><small>{getRoleLabel(isBackendEnabled ? adminSession?.role || "admincpd" : demoRole)}</small></span>
+            </div>
+            <button
+              type="button"
+              className="icon-button header-account-trigger"
+              aria-label="Mở menu tài khoản"
+              aria-haspopup="menu"
+              aria-expanded={accountMenuOpen}
+              onClick={() => setAccountMenuOpen(open => !open)}
+            >
+              <MoreHorizontal size={20}/>
+            </button>
+            {accountMenuOpen && <div className="header-account-menu" role="menu">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setAccountMenuOpen(false);
+                  if (isBackendEnabled) setLogoutConfirmOpen(true);
+                  else setDemoRole(current => current === "superadmin" ? "admincpd" : "superadmin");
+                }}
+              >
+                {isBackendEnabled ? <LogOut size={16}/> : <Users size={16}/>}
+                {isBackendEnabled ? "Đăng xuất" : "Đổi vai trò mô phỏng"}
+              </button>
+            </div>}
+          </div>
         </div>
       </header>
 
@@ -1602,13 +1733,6 @@ export default function App() {
           </nav>
           <nav className="side-nav">{navButton("warning-checking", "Warning Checking", CircleHelp, "Sắp có")}</nav>
           <nav className="side-nav">{navButton("admin-users", "Tài khoản admin", ShieldCheck)}</nav>
-          <div className="sidebar-bottom">
-            <div className={`connection-card ${isBackendEnabled ? "backend-connection" : "demo-connection"}`}><span className="connection-dot"/><span className="sidebar-copy"><b>{isBackendEnabled ? "Đã kết nối Apps Script" : "Chế độ giao diện demo"}</b></span></div>
-            <button className="profile-button" onClick={() => isBackendEnabled ? setLogoutConfirmOpen(true) : setDemoRole(current => current === "superadmin" ? "admincpd" : "superadmin")} title={isBackendEnabled ? "Đăng xuất" : "Chuyển vai trò mô phỏng"}>
-              <span className="profile-avatar">{activeProfile?.avatar ? <img className="account-avatar-image" src={activeProfile.avatar} alt=""/> : isBackendEnabled ? (adminSession?.username.slice(0, 2).toUpperCase() || "AD") : "AD"}</span><span className="sidebar-copy"><b>{activeProfile?.name || (isBackendEnabled ? adminSession?.username : "Admin CPD")}</b><small>{isBackendEnabled ? `${getRoleLabel(adminSession?.role || "admincpd")} · Đăng xuất` : `${getRoleLabel(demoRole)} · mô phỏng`}</small></span>
-              <MoreHorizontal size={18}/>
-            </button>
-          </div>
         </aside>
         {mobileMenu && <button className="sidebar-scrim" aria-label="Đóng menu" onClick={() => setMobileMenu(false)}/>}
 
@@ -1624,6 +1748,12 @@ export default function App() {
               {screen === "library" && canManageLibrary && <button className="create-button desktop-create" onClick={() => { setEditingLibraryId(undefined); setLibraryDraft({ name: "", description: "", url: "" }); setLibraryModal(true); }}><Plus size={17}/> Thêm sheet</button>}
             </div>
           </section>}
+          {cacheRefreshWarning && <div className="cache-refresh-warning" role="status" aria-live="polite">
+            <AlertCircle size={18}/>
+            <span>{deferredRefreshCacheKey === moduleCacheKey
+              ? `Dữ liệu ${config.title} đã hết hạn; ứng dụng sẽ tự làm mới sau khi upload hoàn tất.`
+              : `Dữ liệu ${config.title} sẽ tự động làm mới sau 2 phút.`}</span>
+          </div>}
 
           {screen === "dashboard" && <div className="dashboard-content operations-dashboard">
             <section className="operations-welcome">

@@ -1791,3 +1791,78 @@ body{
   .background-form-general,.background-form-notes{padding:0}
   .background-record-form .form-header{padding:17px 16px}
 }
+
+.header-account{position:relative;display:flex;align-items:center;gap:3px;padding-left:10px;border-left:1px solid var(--border)}
+.header-profile-summary{display:flex;align-items:center;gap:8px;min-width:0}
+.header-profile-avatar{width:32px;height:32px;flex:none;display:grid;place-items:center;overflow:hidden;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-size:11px;font-weight:700}
+.header-profile-copy{min-width:0;max-width:145px}
+.header-profile-copy b,.header-profile-copy small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.header-profile-copy b{font-size:10px;color:var(--text)}
+.header-profile-copy small{margin-top:3px;color:var(--muted);font-size:9px}
+.header-account-trigger{flex:none}
+.header-account-menu{position:absolute;z-index:20;right:0;top:calc(100% + 10px);min-width:190px;padding:6px;border:1px solid var(--border);border-radius:11px;background:var(--surface);box-shadow:var(--shadow)}
+.header-account-menu button{width:100%;height:38px;display:flex;align-items:center;gap:9px;padding:0 10px;border:0;border-radius:7px;background:transparent;color:var(--text);font-size:11px;text-align:left}
+.header-account-menu button:hover{background:var(--surface-2);color:var(--accent)}
+.cache-refresh-warning{display:flex;align-items:center;gap:10px;margin:-10px 0 20px;padding:13px 15px;border:1px solid color-mix(in srgb,var(--amber) 55%,var(--border));border-radius:11px;background:color-mix(in srgb,var(--amber) 13%,var(--surface));color:var(--text);font-size:12px;font-weight:600;box-shadow:0 8px 26px color-mix(in srgb,var(--amber) 12%,transparent)}
+.cache-refresh-warning svg{flex:none;color:var(--amber)}
+.seasonal-layer{position:fixed;z-index:4;inset:0;overflow:hidden;pointer-events:none}
+.seasonal-layer span{position:absolute;top:-8%;display:block;color:#e5a9c5;opacity:.5;font-size:15px;text-shadow:0 0 12px currentColor;animation:seasonal-fall linear infinite;will-change:transform}
+.season-q1 span:nth-child(3n){color:#f0d47a}
+.season-q2 span{color:#ff806d}
+.season-q3 span{font-size:17px;opacity:.4;text-shadow:0 0 9px #dc8e54}
+.season-q4 span{color:#d8e8ff;font-size:13px;opacity:.55}
+@keyframes seasonal-fall{0%{transform:translate3d(0,-8vh,0) rotate(0deg)}50%{transform:translate3d(var(--fall-drift),55vh,0) rotate(190deg)}100%{transform:translate3d(calc(var(--fall-drift) * -.5),112vh,0) rotate(360deg)}}
+@media(max-width:760px){
+  .header-account{gap:0;padding-left:5px}
+  .header-profile-avatar{width:29px;height:29px}
+  .header-profile-copy{display:none}
+  .header-account-trigger{width:33px;height:36px}
+  .cache-refresh-warning{margin:-6px 0 15px;padding:11px 12px;font-size:11px}
+}
+@media(prefers-reduced-motion:reduce){.seasonal-layer span{animation:none;top:-20px}.seasonal-layer{display:none}}
+
+:root[data-theme="dark"]{
+  --bg:#050711;
+  --surface:#0b1020;
+  --surface-2:#111a2d;
+  --surface-3:#1a2740;
+  --text:#edf0ff;
+  --muted:#a2acc8;
+  --subtle:#687594;
+  --border:#26324d;
+  --accent:#a994ff;
+  --accent-strong:#765ce0;
+  --accent-soft:#242044;
+  --ice-blue:#93c9ff;
+  --blue:#84baff;
+  --green:#77d6b1;
+  --red:#ff829a;
+  --amber:#f2c477;
+  --shadow:0 22px 65px #01030bd9;
+  --palette-velvet:#d47e9a;
+  --palette-cosmic:#839bff;
+  --palette-sky:#61c6d5;
+  --palette-celestial:#ad95ff;
+  --button-fill:linear-gradient(112deg,#5444a6 0%,#4a64b5 57%,#3f879b 100%);
+  --button-hover:linear-gradient(112deg,#6656bd 0%,#5878ca 57%,#4c9cad 100%);
+  --auth-panel:linear-gradient(150deg,#0b1020 0%,#121a32 58%,#211b3c 100%);
+}
+:root[data-theme="dark"] body{
+  background-color:var(--bg);
+  background-image:
+    radial-gradient(1px 1px at 7% 13%,#dce4ffb8 50%,transparent 100%),
+    radial-gradient(1px 1px at 18% 72%,#ffffff91 50%,transparent 100%),
+    radial-gradient(1.5px 1.5px at 31% 29%,#b4c8ffb0 50%,transparent 100%),
+    radial-gradient(1px 1px at 42% 84%,#ffffff8c 50%,transparent 100%),
+    radial-gradient(1px 1px at 56% 17%,#d8dcffb8 50%,transparent 100%),
+    radial-gradient(1.5px 1.5px at 68% 63%,#a9b8ff99 50%,transparent 100%),
+    radial-gradient(1px 1px at 79% 31%,#ffffffa8 50%,transparent 100%),
+    radial-gradient(1px 1px at 93% 78%,#c7d9ffad 50%,transparent 100%),
+    radial-gradient(ellipse at 10% 0%,#37468b20,transparent 42%),
+    radial-gradient(ellipse at 100% 100%,#6b3b9720,transparent 42%),
+    linear-gradient(135deg,#050711,#080d1b 60%,#0d0b1c);
+  background-attachment:fixed;
+}
+@media(max-width:760px){
+  :root[data-theme="dark"] body{background-attachment:scroll}
+}

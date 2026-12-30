@@ -124,7 +124,7 @@ ADMIN-CPD/
 - Background chỉ cập nhật record có sẵn. Nút mở thư mục Drive; không tải file lên Drive tự động.
 - Thiết bị dùng bố cục tab `THIET_BI` từ cột A đến Z: DIVISION, Room, Live, ANYDESK, IP và các thông tin camera, đèn, phụ kiện. P&G được lưu là `PNG` trong sheet.
 - Trong module Quản lý thiết bị, mở chi tiết phòng rồi bấm vào CAM/LENS, đèn hoặc nút `Thông số phòng` để mở cửa sổ con lấy dữ liệu tương ứng từ `THONG_SO` cột A:AJ. Thông số camera được ghép theo ROOM và ưu tiên khớp LIVE.
-- Lịch được cache theo tài khoản/division trong `sessionStorage` tối đa 24 giờ để mở nhanh. Background, Title, Host và Thiết bị cache tối đa 30 phút; khi mở lại module sau thời gian này, ứng dụng tự tải dữ liệu mới. Đăng xuất chỉ giữ cache Lịch. Có thể bấm `Tải lại` để bỏ cache và yêu cầu dữ liệu mới ngay.
+- Lịch được cache theo tài khoản/division trong `sessionStorage` tối đa 24 giờ để mở nhanh. Background, Title, Host và Thiết bị cache tối đa 1 giờ; ứng dụng cảnh báo trước 2 phút và tự làm mới khi cache hết hạn. Đăng xuất chỉ giữ cache Lịch. Có thể bấm `Tải lại` để yêu cầu dữ liệu mới ngay.
 - Quyền `admincpd` chỉ truy cập CPD; `adminpng` chỉ truy cập P&G; `superadmin` có quyền cả hai và quản trị tài khoản/thư viện.
 - Dashboard và các module tải dữ liệu theo nhu cầu. Warning Checking hiện là mục giữ chỗ, chưa có nghiệp vụ.
 
