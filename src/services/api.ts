@@ -69,7 +69,7 @@ const readCache = new Map<string, { createdAt: number; expiresAt: number; value:
 const inFlightReads = new Map<string, Promise<unknown>>();
 const inFlightBootstrap = new Map<string, Promise<AdminBootstrapData>>();
 const SCHEDULE_PREFETCH_DAYS_BEFORE = 1;
-const SCHEDULE_PREFETCH_DAYS_AFTER = 7;
+const SCHEDULE_PREFETCH_DAYS_AFTER = 10;
 
 export const isBackendEnabled = API_BASE_URL.length > 0;
 
