@@ -65,13 +65,11 @@ function getEquipmentSheet_() {
     'CHÂN CAM', 'CHÂN C STAND', 'PHÔNG', 'MIC', 'CHUỘT', 'BÀN PHÍM',
     'CAM LINK/EZ CAP', 'DÂY HDMI', 'DÂY MICRO- HDMI', 'Note'
   ];
+  if (sheet.getMaxColumns() < headers.length) {
+    sheet.insertColumnsAfter(sheet.getMaxColumns(), headers.length - sheet.getMaxColumns());
+  }
   if (sheet.getLastRow() === 0) {
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
-  } else {
-    const currentHeaders = sheet.getRange(1, 1, 1, headers.length).getDisplayValues()[0];
-    if (currentHeaders.join('|') !== headers.join('|')) {
-      throw new Error('Tab THIET_BI đã có cấu trúc khác. Không thể tự động ghi đè tiêu đề.');
-    }
   }
   if (!spreadsheet.getSheetByName('THONG_SO')) spreadsheet.insertSheet('THONG_SO');
   return sheet;
@@ -145,13 +143,11 @@ function getEquipmentSettingsSheet_() {
     'VIDEO ENCODER', 'BITRATE', 'OBS RESOLUTION (BASE)', 'OBS RESOLUTION (OUTPUT)',
     'COMMON FPS VALUE', 'NOTE'
   ];
+  if (sheet.getMaxColumns() < headers.length) {
+    sheet.insertColumnsAfter(sheet.getMaxColumns(), headers.length - sheet.getMaxColumns());
+  }
   if (sheet.getLastRow() === 0) {
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
-  } else {
-    const currentHeaders = sheet.getRange(1, 1, 1, headers.length).getDisplayValues()[0];
-    if (currentHeaders.join('|') !== headers.join('|')) {
-      throw new Error('Tab THONG_SO đã có cấu trúc khác. Không thể tự động ghi đè tiêu đề.');
-    }
   }
   return sheet;
 }

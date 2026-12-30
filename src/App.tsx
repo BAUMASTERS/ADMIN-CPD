@@ -604,6 +604,7 @@ export default function App() {
         if (!active) return;
         setRecords([]);
         const message = error instanceof Error ? error.message : "Không thể tải dữ liệu.";
+        setToastTone("error");
         setToast(message);
         if (/phiên đăng nhập hết hạn|phiên đăng nhập không hợp lệ/i.test(message)) {
           clearAdminSession();
@@ -703,6 +704,7 @@ export default function App() {
     const timer = window.setTimeout(() => {
       setToast("");
       setUploadNotice(false);
+      setToastTone("success");
     }, uploadNotice ? 6000 : 3000);
     return () => window.clearTimeout(timer);
   }, [toast, uploadNotice]);

@@ -135,7 +135,7 @@ Các spreadsheet ID được khai báo trong `appscript/code.gs`; kiểm tra cá
 | Workbook | Nội dung |
 | --- | --- |
 | `1Wqkll2nltkSJ593bgmDKbWgwXcS59nzzsdR7cqY3h8E` | Nguồn dữ liệu CPD: lịch tháng `T{tháng}.{năm}`, Title, Background, ECO ID và CPD ID. |
-| `1h2Np6UVDI6RmjBtJyZByi8gaDapV9g-RtNvElzpDc4U` | Sheet tài khoản `LIST`, lịch P&G `LỊCH SẮP TỚI`, thiết bị `THIET_BI`, thư viện `LIBRARY` và `AUDIT_LOG`. |
+| `1h2Np6UVDI6RmjBtJyZByi8gaDapV9g-RtNvElzpDc4U` | Sheet tài khoản `LIST`, lịch P&G `LỊCH SẮP TỚI`, thiết bị `THIET_BI` và thông số `THONG_SO`, thư viện `LIBRARY` và `AUDIT_LOG`. |
 | `1bNco8_NAVBWDxeotX9AZrIrougKND7xhRLZhO9NFid8` | Tracking CPD. |
 | `1-c5kYP09R_uuxM_161N3P_oC2L0gOjyE8fOdL7uSf3w` | Tracking P&G. |
 
@@ -144,7 +144,7 @@ Quy tắc quan trọng:
 - Lịch CPD đọc các sheet tháng theo tên `T{tháng}.{năm}`. `WEB_DATA` không được đọc hoặc ghi. Backend chỉ cập nhật các cột vận hành O:T; dữ liệu A:N được dùng để kiểm tra xung đột.
 - Tài khoản đọc từ `LIST`: B `userid`, C `password`, D `name`, E `role`, F `avatar`, G `active` (nếu trống được xem là đang hoạt động). Role hợp lệ: `superadmin`, `admincpd`, `adminpng`.
 - **Mật khẩu hiện được lưu dạng văn bản trong `LIST!C`.** Chỉ cấp quyền xem workbook cho người được phép quản lý tài khoản; không tái sử dụng mật khẩu quan trọng.
-- Backend tự tạo `THIET_BI`/`THONG_SO` hoặc `LIBRARY`/`AUDIT_LOG` khi cần. Nếu sheet thiết bị đã có nội dung nhưng header không đúng, backend dừng với lỗi thay vì ghi đè.
+- Backend tự tạo `THIET_BI`/`THONG_SO` hoặc `LIBRARY`/`AUDIT_LOG` khi cần. Với các tab thiết bị đã có dữ liệu, backend giữ nguyên hàng tiêu đề và đọc/ghi theo vị trí cột A:Z/A:AJ đã thống nhất; chỉ thêm hàng tiêu đề khi tab hoàn toàn trống.
 
 ## 7. Xử lý lỗi thường gặp
 
