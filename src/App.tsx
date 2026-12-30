@@ -439,6 +439,67 @@ function dateKey(date: Date) {
   return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
 }
 
+function getBackgroundAsset(value: string) {
+  const raw = value.trim();
+  if (!raw) return null;
+  const idFromUrl = raw.match(/(?:\/d\/|[?&]id=)([-\w]+)/i)?.[1];
+  const isBareDriveId = /^[A-Za-z0-9_-]{20,}$/.test(raw);
+  const driveId = idFromUrl || (isBareDriveId ? raw : "");
+  const url = /^https?:\/\//i.test(raw)
+    ? raw
+    : driveId ? `https://drive.google.com/file/d/${driveId}/view` : "";
+  const preview = driveId
+    ? `https://drive.google.com/thumbnail?id=${driveId}&sz=w1000`
+    : url && /\.(?:png|jpe?g|webp|gif)(?:[?#]|$)/i.test(url) ? url : "";
+  return { url, preview };
+}
+
+function BackgroundCard({ record, onEdit }: { record: RecordItem; onEdit: (record: RecordItem) => void }) {
+  const [failedPreviews, setFailedPreviews] = useState<Record<string, boolean>>({});
+  const assets = [
+    { key: "link1", label: "Hình 1", note: record.values.note1 || "", value: record.values.link1 || "" },
+    { key: "link2", label: "Hình 2", note: record.values.note2 || "", value: record.values.link2 || "" }
+  ].map(item => ({ ...item, asset: getBackgroundAsset(item.value) }));
+  const previewItems = assets.some(item => item.value.trim())
+    ? assets.filter(item => item.value.trim())
+    : [assets[0]];
+  const brandInitials = (record.values.brand || "BG").slice(0, 2).toLocaleUpperCase("vi");
+
+  return <article className="background-card">
+    <div className={`background-preview-grid ${previewItems.length === 1 ? "single" : ""}`}>
+      {previewItems.map(item => {
+        const preview = item.asset?.preview && !failedPreviews[item.key] ? item.asset.preview : "";
+        const contents = <>
+          <div className="background-preview-fallback"><b>{brandInitials}</b><span>{item.value ? "Không thể xem trước ảnh" : "Chưa có hình"}</span></div>
+          {preview && <img className="background-preview-image" src={preview} alt={`${record.values.brand || "Background"} · ${item.label}`} loading="lazy" onError={() => setFailedPreviews(current => ({ ...current, [item.key]: true }))}/>}
+          <span className="background-preview-label">{item.label}</span>
+          {item.asset?.url && <span className="background-preview-open"><ExternalLink size={13}/></span>}
+        </>;
+        return item.asset?.url
+          ? <a className="background-preview-tile" href={item.asset.url} target="_blank" rel="noreferrer" key={item.key} aria-label={`Mở ${item.label} của ${record.values.brand || "background"}`}>{contents}</a>
+          : <div className="background-preview-tile" key={item.key}>{contents}</div>;
+      })}
+      <span className="background-type-badge">{record.values.type || "Background"}</span>
+    </div>
+    <div className="background-card-content">
+      <div className="background-card-title">
+        <span className="background-card-identity"><small>{record.values.platform || "Chưa chọn sàn"}</small><b>{record.values.brand || "Chưa đặt tên brand"}</b></span>
+        <button type="button" className="outline-button background-card-edit" onClick={() => onEdit(record)}><Pencil size={14}/> Sửa</button>
+      </div>
+      <div className="background-links">
+        {assets.map(item => item.asset?.url
+          ? <a className="background-resource" href={item.asset.url} target="_blank" rel="noreferrer" key={item.key}>
+              <Image size={15}/><span><b>{item.label}</b><small>{item.note || "Mở hình trên Drive"}</small></span><ExternalLink size={13}/>
+            </a>
+          : <div className="background-resource is-empty" key={item.key}>
+              <Image size={15}/><span><b>{item.label}</b><small>{item.value ? "Liên kết chưa đúng định dạng" : "Chưa có liên kết"}</small></span>
+            </div>)}
+      </div>
+      {record.values.sharedNote && <p className="background-shared-note">{record.values.sharedNote}</p>}
+    </div>
+  </article>;
+}
+
 export default function App() {
   const [screen, setActiveScreen] = useState<Screen>("dashboard");
   const [division, setDivision] = useState<Division>("CPD");
@@ -1681,14 +1742,8 @@ export default function App() {
               </section>
             ) : module === "backgrounds" ? (
               <section className="data-panel">
-                <div className="panel-heading"><div><h2>Background theo thương hiệu</h2></div><div className="filters"><label className="select-wrap"><select aria-label="Lọc background theo sàn" value={filterPlatform} onChange={event => setFilterPlatform(event.target.value)}><option value="all">Tất cả sàn</option><option value="TTS">TTS</option><option value="SHP">SHP</option></select><ChevronDown size={15}/></label><label className="select-wrap"><select aria-label="Lọc background theo brand" value={filterBrand} onChange={event => setFilterBrand(event.target.value)}><option value="all">Tất cả brand</option>{recordBrands.map(brand => <option key={brand} value={brand}>{brand}</option>)}</select><ChevronDown size={15}/></label><label className="table-search"><Search size={16}/><input placeholder="Tìm thương hiệu..." value={query} onChange={event => setQuery(event.target.value)}/></label></div></div>
-                <div className="background-grid">{filtered.map(record => <article className="background-card" key={record.id}>
-                  <div className="background-preview"><Image size={26}/><span>BG · {record.values.type || "Chưa phân loại"}</span></div>
-                  <div className="background-card-content"><div className="background-card-title"><span><small>{record.values.platform}</small><b>{record.values.brand}</b></span><button className="icon-button" onClick={() => openEdit(record)} aria-label="Sửa background"><Pencil size={16}/></button></div>
-                    <div className="background-links"><span><Image size={14}/> {record.values.link1 || "Chưa có hình 1"}</span><span><Image size={14}/> {record.values.link2 || "Chưa có hình 2"}</span></div>
-                    <p>{record.values.sharedNote || "Chưa có ghi chú"}</p><button className="outline-button background-edit" onClick={() => openEdit(record)}><Pencil size={14}/> Chỉnh sửa hồ sơ</button>
-                  </div>
-                </article>)}</div>
+                <div className="panel-heading background-panel-heading"><div><h2>Thư viện hình nền</h2><p>Xem và cập nhật background theo sàn, thương hiệu</p></div><div className="filters background-filters"><label className="select-wrap"><select aria-label="Lọc background theo sàn" value={filterPlatform} onChange={event => setFilterPlatform(event.target.value)}><option value="all">Tất cả sàn</option><option value="TTS">TTS</option><option value="SHP">SHP</option></select><ChevronDown size={15}/></label><label className="select-wrap"><select aria-label="Lọc background theo brand" value={filterBrand} onChange={event => setFilterBrand(event.target.value)}><option value="all">Tất cả brand</option>{recordBrands.map(brand => <option key={brand} value={brand}>{brand}</option>)}</select><ChevronDown size={15}/></label><label className="table-search"><Search size={16}/><input placeholder="Tìm thương hiệu..." value={query} onChange={event => setQuery(event.target.value)}/></label></div></div>
+                <div className="background-grid">{filtered.map(record => <BackgroundCard key={record.id} record={record} onEdit={openEdit}/>)}</div>
                 {!filtered.length && <div className="empty-state"><Database size={25}/><b>Không có background</b><span>Thử tìm theo tên thương hiệu.</span></div>}
                 <div className="asset-notice"><LockKeyhole size={15}/> Background chỉ được thêm thông qua khung record brand; không thể tạo hoặc xóa record tại đây.</div>
               </section>
@@ -1876,10 +1931,10 @@ export default function App() {
           </div>
         </section>
       </div>}
-      {formOpen && <div className="form-overlay"><form className="record-form" onSubmit={handleSave}>
-        <div className="form-header"><div><span className="eyebrow">{division} · QUẢN LÝ DỮ LIỆU</span><h2>{editing ? "Cập nhật bản ghi" : `Tạo ${config.singular} mới`}</h2><p>Lưu nháp trên giao diện; bấm Upload data để ghi thay đổi. {module === "backgrounds" ? "Chỉ cập nhật tài nguyên của record brand đã có." : module === "titles" ? "Chỉ sửa title và các tùy chọn ghép." : module === "hosts" ? "Thông tin host mới sẽ được tạo khi upload." : module === "equipment" ? "Thông tin thiết bị được phân chia theo division." : "Lịch import chỉ cho phép sửa các trường vận hành."}</p></div><button type="button" className="icon-button" onClick={() => setFormOpen(false)} aria-label="Đóng"><X/></button></div>
+      {formOpen && <div className="form-overlay"><form className={`record-form ${module === "backgrounds" ? "background-record-form" : ""}`} onSubmit={handleSave}>
+        <div className="form-header"><div><span className="eyebrow">{division} · QUẢN LÝ DỮ LIỆU</span><h2>{editing ? "Cập nhật bản ghi" : `Tạo ${config.singular} mới`}</h2><p>{module === "backgrounds" ? "Cập nhật hình ảnh và ghi chú cho thương hiệu hiện có. Thay đổi sẽ được áp dụng sau khi upload." : <>Lưu nháp trên giao diện; bấm Upload data để ghi thay đổi. {module === "titles" ? "Chỉ sửa title và các tùy chọn ghép." : module === "hosts" ? "Thông tin host mới sẽ được tạo khi upload." : module === "equipment" ? "Thông tin thiết bị được phân chia theo division." : "Lịch import chỉ cho phép sửa các trường vận hành."}</>}</p></div><button type="button" className="icon-button" onClick={() => setFormOpen(false)} aria-label="Đóng"><X/></button></div>
         <div className="form-content">
-          {module === "backgrounds" && <div className="upload-demo-box">
+          {module === "backgrounds" && <div className="upload-demo-box background-upload-card">
             <div className="upload-demo-copy"><span className="upload-icon"><FolderOpen size={19}/></span><span><b>Chọn thư mục background trên Drive</b><small>Drive mở riêng; lưu link hình vào record brand hiện có.</small></span></div>
             <a className="outline-button upload-button" href="https://drive.google.com/drive/folders/1V6Tf1TBKbll-lC8oE2ynatlP4PAX2QLd" target="_blank" rel="noreferrer"><FolderOpen size={15}/> Mở thư mục Background</a>
           </div>}
@@ -1890,9 +1945,9 @@ export default function App() {
             ))}</div>
           </section>}
           {module === "schedules" && editing && !isCpdMonthlyScheduleEdit && <div className="locked-record"><LockKeyhole size={15}/> {editing.values.date} · {editing.values.startTime}–{editing.values.endTime} · {editing.values.brand} <small>Ngày, sàn, brand, giờ và PIC được khóa</small></div>}
-          {module === "backgrounds" && editing && <div className="locked-record"><LockKeyhole size={15}/> {editing.values.platform} · {editing.values.brand}<small>Record brand được khóa, chỉ sửa phần background</small></div>}
+          {module === "backgrounds" && editing && <div className="locked-record background-record-meta"><LockKeyhole size={15}/> {editing.values.platform} · {editing.values.brand}<small>Thông tin sàn và thương hiệu được khóa.</small></div>}
           {module === "titles" && editing && <div className="locked-record"><LockKeyhole size={15}/> {editing.values.platform} · {editing.values.brand}<small>Không thể đổi sàn/thương hiệu hoặc thêm/xóa title. Shopee cần tránh các cụm từ tuyệt đối, kéo giao dịch ra ngoài nền tảng và nội dung nhạy cảm/hàng cấm.</small></div>}
-          {Array.from(new Set(config.fields.map(field => field.group || "Thông tin"))).map(group => <section className="form-section" key={group}><h3>{group}</h3><div className="form-grid">
+          {Array.from(new Set(config.fields.map(field => field.group || "Thông tin"))).map(group => <section className={`form-section ${module === "backgrounds" ? group === "Thông tin chung" ? "background-form-general" : group === "Tài nguyên" ? "background-form-assets" : "background-form-notes" : ""}`} key={group}><h3>{group}</h3><div className="form-grid">
             {config.fields.filter(field => (field.group || "Thông tin") === group).map(field => {
               if (isCpdMonthlyScheduleEdit &&
                 (field.key === "host" || field.key === "hostEco") &&
