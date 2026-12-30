@@ -1,4 +1,5 @@
 const MAX_BODY_BYTES = 1024 * 1024;
+const APPS_SCRIPT_TIMEOUT_MS = 55_000;
 const DEFAULT_APP_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyFS2IlnCB7BPxGmEiQHE5XiK93uWOBoSrP8RaWUxqcg3UTOdSpYpe0S29NCP62uslS/exec";
 const APP_SCRIPT_URL_PATTERN = /^https:\/\/script\.google\.com\/(?:macros\/s\/[A-Za-z0-9_-]+|a\/macros\/[A-Za-z0-9.-]+\/s\/[A-Za-z0-9_-]+)\/exec$/;
 
@@ -47,7 +48,7 @@ async function forwardToAppsScript(url, body, response) {
       headers: body === undefined ? undefined : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
       redirect: "follow",
-      signal: AbortSignal.timeout(25000)
+      signal: AbortSignal.timeout(APPS_SCRIPT_TIMEOUT_MS)
     });
     const text = await upstream.text();
     if (upstream.url.includes("accounts.google.com") || upstream.headers.get("content-type")?.includes("text/html")) {
@@ -77,7 +78,9 @@ async function forwardToAppsScript(url, body, response) {
     console.error("Apps Script proxy request failed:", error);
     return response.status(502).json({
       success: false,
-      error: "Không thể kết nối Apps Script. Kiểm tra URL deployment và thử lại."
+      error: error && error.name === "TimeoutError"
+        ? "Apps Script xử lý yêu cầu quá lâu (quá 55 giây). Vui lòng thử lại."
+        : "Không thể kết nối Apps Script. Kiểm tra URL deployment và thử lại."
     });
   }
 }
