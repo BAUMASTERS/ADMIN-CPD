@@ -625,8 +625,8 @@ function dateKey(date: Date) {
   return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
 }
 
-function scheduleMonthKey(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+function scheduleDateKey(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
 function getBackgroundAsset(value: string) {
@@ -775,10 +775,10 @@ export default function App() {
     ? ""
     : module === "hosts" ? activeAdminRole === "adminpng" ? "CPD ID" : hostGroup
       : module === "schedules" ? "ECO ID" : "";
-  const moduleScheduleMonth = module === "schedules" ? scheduleMonthKey(selectedDate) : undefined;
-  const dashboardScheduleMonth = scheduleMonthKey(now);
+  const moduleScheduleDate = module === "schedules" ? scheduleDateKey(selectedDate) : undefined;
+  const dashboardScheduleDate = scheduleDateKey(now);
   const moduleCacheKey = adminSession
-    ? `records:${adminSession.username}:${division}:${module}:${effectiveHostGroup}${moduleScheduleMonth ? `:${moduleScheduleMonth}` : ""}`
+    ? `records:${adminSession.username}:${division}:${module}:${effectiveHostGroup}${moduleScheduleDate ? `:${moduleScheduleDate}` : ""}`
     : "";
   const cpdIdHostGroup = module === "hosts" && isCpdIdHostGroup(effectiveHostGroup);
   const canEditHost = !cpdIdHostGroup || activeAdminRole === "superadmin" || activeAdminRole === "admincpd";
@@ -853,7 +853,7 @@ export default function App() {
       setRecords([]);
     }
     let active = true;
-    loadAdminBootstrap(division, module, effectiveHostGroup, moduleScheduleMonth)
+    loadAdminBootstrap(division, module, effectiveHostGroup, moduleScheduleDate)
       .then(bootstrap => {
         if (!active) return;
         if (bootstrap.error) {
@@ -891,7 +891,7 @@ export default function App() {
         }
       });
     return () => { active = false; };
-  }, [module, isDataModule, division, hostGroup, effectiveHostGroup, moduleScheduleMonth, adminSession]);
+  }, [module, isDataModule, division, hostGroup, effectiveHostGroup, moduleScheduleDate, adminSession]);
 
   useEffect(() => {
     if (!isDataModule || !isBackendEnabled || !adminSession) {
@@ -972,7 +972,7 @@ export default function App() {
       return () => { active = false; };
     }
     if (!adminSession) return;
-    const dashboardCacheKey = `records:${adminSession.username}:${division}:schedules:ECO ID:${dashboardScheduleMonth}`;
+    const dashboardCacheKey = `records:${adminSession.username}:${division}:schedules:ECO ID:${dashboardScheduleDate}`;
     const cached = peekCachedRecords(dashboardCacheKey);
     if (cached) {
       const schedules = cached.map(record => ({
@@ -987,7 +987,7 @@ export default function App() {
       setDashboardLoading(true);
     }
     let active = true;
-    loadAdminBootstrap(division, "dashboard", "ECO ID", dashboardScheduleMonth)
+    loadAdminBootstrap(division, "dashboard", "ECO ID", dashboardScheduleDate)
       .then(bootstrap => {
         if (active) {
           const schedules = (bootstrap.schedules || []).map(record => ({
@@ -1005,7 +1005,7 @@ export default function App() {
         setToast(error instanceof Error ? error.message : "Không thể tải lịch.");
       });
     return () => { active = false; };
-  }, [screen, adminSession, division, dashboardScheduleMonth]);
+  }, [screen, adminSession, division, dashboardScheduleDate]);
 
   useEffect(() => {
     if (screen !== "admin-users" || !isBackendEnabled || !adminSession) return;
@@ -1144,10 +1144,6 @@ export default function App() {
   });
 
   const scheduleRecords = displayedRecords;
-  const hasReadableScheduleDate = useMemo(
-    () => scheduleRecords.some(record => Boolean(parseRecordDate(record.values.date || "", selectedDate.getFullYear()))),
-    [scheduleRecords, selectedDate.getFullYear()]
-  );
   const allDailySessionGroups = useMemo(() => groupScheduleKeepSessions(
     scheduleRecords,
     selectedDate.getFullYear()
@@ -1199,7 +1195,7 @@ export default function App() {
       if (session.role === "adminpng") setDivision("P&G");
       const activeDivision = session.role === "adminpng" ? "P&G" : session.role === "admincpd" ? "CPD" : division;
       const cachedSchedules = peekCachedRecords(
-        `records:${session.username}:${activeDivision}:schedules:ECO ID:${dashboardScheduleMonth}`
+        `records:${session.username}:${activeDivision}:schedules:ECO ID:${dashboardScheduleDate}`
       );
       setRecords(cachedSchedules?.map(record => ({
         ...record,
@@ -1223,7 +1219,7 @@ export default function App() {
     if (!isDataModule) return;
     setCacheRefreshWarning(false);
     try {
-      const refreshed = await listRecords(module, division, effectiveHostGroup, true, moduleScheduleMonth);
+      const refreshed = await listRecords(module, division, effectiveHostGroup, true, moduleScheduleDate);
       setRecords(refreshed);
       if (module === "schedules" && division === "CPD") {
         const ecoHosts = await listRecords("hosts", division, "ECO ID", true);
@@ -1618,7 +1614,7 @@ export default function App() {
       if (uploadedKeys.length) {
         setUploadStage("Đang xác nhận dữ liệu đã cập nhật");
         try {
-          const updatedRecords = await listRecords(module, division, effectiveHostGroup, true, moduleScheduleMonth);
+          const updatedRecords = await listRecords(module, division, effectiveHostGroup, true, moduleScheduleDate);
           setRecords(updatedRecords);
           setCacheRevision(revision => revision + 1);
         } catch (error) {
@@ -2165,15 +2161,11 @@ export default function App() {
                         </article>;
                     })}
                   </div>
-                  {!dailySessionGroups.length && <div className="empty-state"><CalendarDays size={25}/><b>{!scheduleRecords.length
-                    ? "Chưa có dữ liệu lịch"
-                    : !hasReadableScheduleDate
-                      ? "Không nhận diện được ngày trong dữ liệu lịch"
-                      : "Không có lịch trong ngày"}</b><span>{!scheduleRecords.length
-                    ? "Kiểm tra các tab lịch tháng trong workbook."
-                    : !hasReadableScheduleDate
-                      ? "Kiểm tra cột Ngày và định dạng ngày trong sheet lịch."
-                      : "Thử chọn ngày khác hoặc đổi bộ lọc."}</span></div>}
+                  {!dailySessionGroups.length && <div className="empty-state"><CalendarDays size={25}/><b>{scheduleRecords.length
+                    ? "Không có lịch khớp bộ lọc"
+                    : "Không có lịch trong ngày"}</b><span>{scheduleRecords.length
+                    ? "Thử đổi bộ lọc sàn hoặc brand."
+                    : "Thử chọn ngày khác."}</span></div>}
                 </div>
                 <button type="button" className="schedule-scroll-top" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} aria-label="Cuộn lên đầu trang" title="Lên đầu trang"><ArrowUp size={16}/></button>
               </section>

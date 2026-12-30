@@ -267,12 +267,12 @@ export async function loadAdminBootstrap(
   division: "CPD" | "P&G",
   section: ModuleKey | "dashboard" | "all" = "all",
   hostGroup = "ECO ID",
-  scheduleMonth?: string,
+  scheduleDate?: string,
   forceRefresh = false
 ): Promise<AdminBootstrapData> {
   const session = requireSession();
-  const key = JSON.stringify([session.username, division, section, hostGroup, scheduleMonth || ""]);
-  const scheduleCacheKey = `records:${session.username}:${division}:schedules:ECO ID${scheduleMonth ? `:${scheduleMonth}` : ""}`;
+  const key = JSON.stringify([session.username, division, section, hostGroup, scheduleDate || ""]);
+  const scheduleCacheKey = `records:${session.username}:${division}:schedules:ECO ID${scheduleDate ? `:${scheduleDate}` : ""}`;
   const ecoHostsCacheKey = `records:${session.username}:${division}:hosts:ECO ID`;
   const cachedBootstrap: AdminBootstrapData = { division };
   const isAll = section === "all";
@@ -281,7 +281,7 @@ export async function loadAdminBootstrap(
   const needsTitles = isAll || section === "titles";
   const needsEquipment = isAll || section === "equipment";
   const needsEcoHosts = isAll || needsTitles ||
-    (division === "CPD" && section === "schedules") ||
+    (division === "CPD" && (section === "schedules" || section === "dashboard")) ||
     (section === "hosts" && hostGroup === "ECO ID");
   const needsBasHosts = isAll || needsTitles ||
     (section === "hosts" && hostGroup !== "ECO ID");
@@ -330,7 +330,7 @@ export async function loadAdminBootstrap(
     division,
     section,
     hostGroup,
-    scheduleMonth
+    scheduleDate
   }).then(result => {
     const bootstrap = sanitizeBootstrapData(result);
     if (inFlightBootstrap.get(key) === request) {
@@ -361,10 +361,10 @@ export async function listBackendRecords(
   division: "CPD" | "P&G",
   hostGroup: string,
   forceRefresh = false,
-  scheduleMonth?: string
+  scheduleDate?: string
 ): Promise<RecordItem[]> {
   const session = requireSession();
-  const cacheKey = `records:${session.username}:${division}:${module}:${hostGroup}${module === "schedules" && scheduleMonth ? `:${scheduleMonth}` : ""}`;
+  const cacheKey = `records:${session.username}:${division}:${module}:${hostGroup}${module === "schedules" && scheduleDate ? `:${scheduleDate}` : ""}`;
   return readThroughCache<RecordItem[]>(
     cacheKey,
     async () => {
@@ -373,7 +373,7 @@ export async function listBackendRecords(
         section: module,
         hostGroup,
         division,
-        scheduleMonth
+        scheduleDate
       });
       return normalizeRecordList(result, `records.${module}`);
     },
@@ -749,9 +749,9 @@ function invalidateReadCache(predicate: (key: string) => boolean) {
       const parsedKey = JSON.parse(key) as [string, string, string, string, string?];
       const username = parsedKey[0];
       const division = parsedKey[1];
-      const scheduleMonth = parsedKey[4];
+      const scheduleDate = parsedKey[4];
       const bootstrapKeys = [
-        `records:${username}:${division}:schedules:ECO ID${scheduleMonth ? `:${scheduleMonth}` : ""}`,
+        `records:${username}:${division}:schedules:ECO ID${scheduleDate ? `:${scheduleDate}` : ""}`,
         `records:${username}:${division}:backgrounds:`,
         `records:${username}:${division}:titles:`,
         `records:${username}:${division}:hosts:ECO ID`,

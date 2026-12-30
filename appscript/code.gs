@@ -66,11 +66,25 @@ function dispatchApiAction_(action, payload) {
     case 'adminLogin':
       return adminLogin(payload.username, payload.password, payload.division);
     case 'adminBootstrap':
-      return adminBootstrapData(payload.token, payload.division, payload.section, payload.hostGroup, payload.scheduleMonth);
+      return adminBootstrapData(
+        payload.token,
+        payload.division,
+        payload.section,
+        payload.hostGroup,
+        payload.scheduleDate,
+        payload.scheduleMonth
+      );
     case 'adminLogout':
       return adminLogout(payload.token);
     case 'adminListRecords':
-      return adminListRecords(payload.token, payload.section, payload.hostGroup, payload.division, payload.scheduleMonth);
+      return adminListRecords(
+        payload.token,
+        payload.section,
+        payload.hostGroup,
+        payload.division,
+        payload.scheduleDate,
+        payload.scheduleMonth
+      );
     case 'adminSaveRecord':
       return adminSaveRecord(payload.token, payload.section, payload.hostGroup, payload.record, payload.division);
     case 'adminSaveScheduleRecords':

@@ -124,9 +124,9 @@ export async function listRecords(
   division: Division = "CPD",
   hostGroup = "ECO ID",
   forceRefresh = false,
-  scheduleMonth?: string
+  scheduleDate?: string
 ): Promise<RecordItem[]> {
-  if (isBackendEnabled) return listBackendRecords(module, division, hostGroup, forceRefresh, scheduleMonth);
+  if (isBackendEnabled) return listBackendRecords(module, division, hostGroup, forceRefresh, scheduleDate);
   if (module === "equipment" && hostGroup === "THONG_SO") {
     return structuredClone(equipmentSettingsByDivision[division]);
   }
