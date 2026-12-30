@@ -466,39 +466,43 @@ function adminListLibrary(token) {
   const sheet = getOrCreateLibrarySheet_();
   const lastRow = sheet.getLastRow();
   if (lastRow < 2) return [];
-  const rows = sheet.getRange(2, 1, lastRow - 1, 7).getDisplayValues();
+  const columns = getLibraryColumns_(sheet);
+  const rows = sheet.getRange(2, 1, lastRow - 1, columns.width).getDisplayValues();
   return rows.map(function(row, index) {
-    const division = normalizeLibraryDivision_(row[1]);
+    const rowNumber = index + 2;
+    const division = normalizeLibraryDivision_(row[columns.division - 1]);
     if (!division) return null;
     if (requester.role !== 'superadmin' &&
       ((requester.role === 'admincpd' && division !== 'CPD') ||
        (requester.role === 'adminpng' && division !== 'P&G'))) return null;
     return {
-      id: String(row[0] || ''),
-      rowNumber: index + 2,
+      id: columns.id ? String(row[columns.id - 1] || '') : 'LIB-' + rowNumber,
+      rowNumber: rowNumber,
       version: makeRowVersion_(row),
-      name: String(row[2] || ''),
+      name: String(row[columns.name - 1] || ''),
       division: division,
-      description: String(row[3] || ''),
-      updated: String(row[4] || ''),
-      url: String(row[5] || '')
+      description: String(row[columns.description - 1] || ''),
+      updated: String(row[columns.updated - 1] || ''),
+      url: String(row[columns.url - 1] || '')
     };
   }).filter(Boolean);
 }
 
 function adminSaveLibrary(token, item) {
-  const requester = requireAdminAccess_(token, 'superadmin');
+  const requester = requireAdminAccess_(token);
   if (!item || typeof item !== 'object') throw new Error('Thông tin thư viện không hợp lệ.');
   const name = cleanText_(item.name, 'Tên sheet').trim();
   if (!name) throw new Error('Tên sheet không được để trống.');
   if (name.length > 200) throw new Error('Tên sheet không được vượt quá 200 ký tự.');
   const division = normalizeLibraryDivision_(item.division);
   if (!division) throw new Error('Division thư viện không hợp lệ.');
+  requireLibraryManagementAccess_(requester, division);
   const description = cleanText_(item.description, 'Mô tả').slice(0, 500);
   const url = cleanText_(item.url, 'Liên kết').slice(0, 2000);
   if (url && url.charAt(0) !== 'h') throw new Error('Liên kết thư viện phải là URL hợp lệ.');
 
   const sheet = getOrCreateLibrarySheet_();
+  const columns = getLibraryColumns_(sheet);
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
@@ -506,22 +510,32 @@ function adminSaveLibrary(token, item) {
     const now = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy');
     if (item.rowNumber === undefined || item.rowNumber === null || item.rowNumber === '') {
       rowNumber = appendRowNumber_(sheet, 2);
-      const id = 'LIB-' + Utilities.getUuid();
-      sheet.getRange(rowNumber, 1, 1, 7).setValues([[
-        id, division, name, description, now, url, 'active'
-      ]]);
+      const values = new Array(columns.width).fill('');
+      if (columns.id) values[columns.id - 1] = 'LIB-' + Utilities.getUuid();
+      values[columns.division - 1] = division;
+      values[columns.name - 1] = name;
+      values[columns.description - 1] = description;
+      values[columns.updated - 1] = now;
+      values[columns.url - 1] = url;
+      if (columns.status) values[columns.status - 1] = 'active';
+      sheet.getRange(rowNumber, 1, 1, columns.width).setValues([values]);
       writeAuditLog_('library-create', division, 'LIBRARY', rowNumber, name, requester.username);
     } else {
       if (!Number.isInteger(rowNumber) || rowNumber < 2 || rowNumber > sheet.getLastRow()) {
         throw new Error('Sheet thư viện không còn tồn tại.');
       }
-      const currentRow = sheet.getRange(rowNumber, 1, 1, 7).getDisplayValues()[0];
+      const currentRow = sheet.getRange(rowNumber, 1, 1, columns.width).getDisplayValues()[0];
       if (!item.version || makeRowVersion_(currentRow) !== item.version) {
         throw new Error('Mục thư viện đã thay đổi. Hãy tải lại rồi thử lại.');
       }
-      sheet.getRange(rowNumber, 2, 1, 6).setValues([[
-        division, name, description, now, url, 'active'
-      ]]);
+      requireLibraryManagementAccess_(requester, normalizeLibraryDivision_(currentRow[columns.division - 1]));
+      currentRow[columns.division - 1] = division;
+      currentRow[columns.name - 1] = name;
+      currentRow[columns.description - 1] = description;
+      currentRow[columns.updated - 1] = now;
+      currentRow[columns.url - 1] = url;
+      if (columns.status) currentRow[columns.status - 1] = 'active';
+      sheet.getRange(rowNumber, 1, 1, columns.width).setValues([currentRow]);
       writeAuditLog_('library-update', division, 'LIBRARY', rowNumber, name, requester.username);
     }
   } finally {
@@ -530,21 +544,23 @@ function adminSaveLibrary(token, item) {
 }
 
 function adminDeleteLibrary(token, item) {
-  const requester = requireAdminAccess_(token, 'superadmin');
+  const requester = requireAdminAccess_(token);
   if (!item || typeof item !== 'object') throw new Error('Mục thư viện không hợp lệ.');
   const rowNumber = Number(item.rowNumber);
   if (!Number.isInteger(rowNumber) || rowNumber < 2) throw new Error('Dòng thư viện không hợp lệ.');
   const sheet = getOrCreateLibrarySheet_();
+  const columns = getLibraryColumns_(sheet);
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
     if (rowNumber > sheet.getLastRow()) throw new Error('Mục thư viện không còn tồn tại.');
-    const currentRow = sheet.getRange(rowNumber, 1, 1, 7).getDisplayValues()[0];
+    const currentRow = sheet.getRange(rowNumber, 1, 1, columns.width).getDisplayValues()[0];
     if (!item.version || makeRowVersion_(currentRow) !== item.version) {
       throw new Error('Mục thư viện đã thay đổi. Hãy tải lại rồi thử lại.');
     }
-    const name = String(currentRow[2] || '');
-    const division = normalizeLibraryDivision_(currentRow[1]) || 'CPD';
+    const name = String(currentRow[columns.name - 1] || '');
+    const division = normalizeLibraryDivision_(currentRow[columns.division - 1]) || 'CPD';
+    requireLibraryManagementAccess_(requester, division);
     sheet.deleteRow(rowNumber);
     writeAuditLog_('library-delete', division, 'LIBRARY', rowNumber, name, requester.username);
   } finally {
@@ -559,16 +575,49 @@ function getOrCreateLibrarySheet_() {
     sheet = spreadsheet.insertSheet('LIBRARY');
   }
   if (sheet.getLastRow() === 0) {
-    sheet.getRange(1, 1, 1, 7).setValues([[
-      'ID', 'Division', 'Name', 'Description', 'Updated', 'URL', 'Status'
+    sheet.getRange(1, 1, 1, 5).setValues([[
+      'Division', 'Name', 'Description', 'Updated', 'URL'
     ]]);
   }
   return sheet;
 }
 
+function getLibraryColumns_(sheet) {
+  const width = Math.max(sheet.getLastColumn(), 5);
+  const headers = sheet.getRange(1, 1, 1, width).getDisplayValues()[0]
+    .map(value => String(value || '').trim().toUpperCase());
+  const findColumn = function(names) {
+    const index = headers.findIndex(header => names.indexOf(header) !== -1);
+    return index < 0 ? 0 : index + 1;
+  };
+  const columns = {
+    width: width,
+    id: findColumn(['ID']),
+    division: findColumn(['DIVISION']),
+    name: findColumn(['NAME', 'TÊN']),
+    description: findColumn(['DESCRIPTION', 'MÔ TẢ']),
+    updated: findColumn(['UPDATED', 'CẬP NHẬT']),
+    url: findColumn(['URL', 'LINK', 'LIÊN KẾT']),
+    status: findColumn(['STATUS', 'ACTIVE'])
+  };
+  if (!columns.division || !columns.name || !columns.description ||
+    !columns.updated || !columns.url) {
+    throw new Error('Header sheet LIBRARY cần có Division, Name, Description, Updated và URL.');
+  }
+  return columns;
+}
+
 function normalizeLibraryDivision_(value) {
   const division = String(value || '').trim().toUpperCase();
   return division === 'CPD' || division === 'P&G' ? division : '';
+}
+
+function requireLibraryManagementAccess_(requester, division) {
+  const normalizedDivision = normalizeLibraryDivision_(division);
+  if (requester.role === 'superadmin') return;
+  if (requester.role === 'admincpd' && normalizedDivision === 'CPD') return;
+  if (requester.role === 'adminpng' && normalizedDivision === 'P&G') return;
+  throw new Error('Chỉ PIC của division hoặc Superadmin được quản lý tài liệu thư viện đó.');
 }
 
 function requireHostRecordMutationAccess_(requester, hostGroup, operation) {

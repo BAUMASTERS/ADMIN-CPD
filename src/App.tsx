@@ -111,13 +111,6 @@ const CPD_BRAND_LABELS: Record<string, string> = {
   "OAP": "OAP",
   "DRG": "DR.G"
 };
-const EQUIPMENT_SPEC_SECTION_BY_FIELD: Partial<Record<string, EquipmentSpecSection>> = {
-  cam: "camera",
-  lens: "camera",
-  ringLight: "lighting",
-  softbox: "lighting",
-  capture: "stream"
-};
 const EQUIPMENT_SPEC_SECTIONS: Array<{ key: EquipmentSpecSection; label: string }> = [
   { key: "camera", label: "Camera" },
   { key: "lighting", label: "Đèn" },
@@ -620,6 +613,10 @@ export default function App() {
   const canCreate = (module === "hosts" && division === "CPD" && (!cpdIdHostGroup || canManageCpdId)) || module === "equipment";
   const canDelete = (module === "hosts" && division === "CPD" && (!cpdIdHostGroup || canManageCpdId)) || module === "equipment";
   const canManageLibrary = isBackendEnabled ? adminSession?.role === "superadmin" : demoRole === "superadmin";
+  const canManageLibraryDivision = (targetDivision: Division) =>
+    activeAdminRole === "superadmin" ||
+    (activeAdminRole === "admincpd" && targetDivision === "CPD") ||
+    (activeAdminRole === "adminpng" && targetDivision === "P&G");
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -1000,6 +997,8 @@ export default function App() {
     : screen === "dashboard" ? "Tổng quan" : screen === "library" ? "Thư viện" : screen === "admin-users" ? "Tài khoản admin"
       : "Warning Checking";
   const visibleLibrary = library.filter(item => libraryFilter === "all" || item.division === libraryFilter);
+  const canManageVisibleLibrary = visibleLibrary.some(item => canManageLibraryDivision(item.division)) ||
+    canManageLibraryDivision(division);
   const ownAccount = accounts.find(account =>
     account.username === (isBackendEnabled ? adminSession?.username : undefined)
   ) || accounts.find(account => account.role === demoRole);
@@ -1490,14 +1489,19 @@ export default function App() {
     const name = libraryDraft.name.trim();
     if (!name) return;
     try {
+      const existing = editingLibraryId ? library.find(item => item.id === editingLibraryId) : undefined;
+      if (editingLibraryId && !existing) throw new Error("Không tìm thấy tài liệu cần cập nhật. Hãy tải lại thư viện.");
+      const targetDivision = existing?.division || division;
+      if (!canManageLibraryDivision(targetDivision)) {
+        throw new Error("Bạn chỉ có quyền quản lý tài liệu của division được phân công.");
+      }
       if (isBackendEnabled) {
-        const existing = library.find(item => item.id === editingLibraryId);
         await saveAdminLibraryItem({
           id: existing?.id,
           rowNumber: existing?.rowNumber,
           version: existing?.version,
           name,
-          division,
+          division: targetDivision,
           description: libraryDraft.description.trim(),
           url: libraryDraft.url.trim()
         });
@@ -1510,7 +1514,7 @@ export default function App() {
         setLibrary(current => [{
           id: `lib-${Date.now()}`,
           name,
-          division,
+          division: targetDivision,
           description: libraryDraft.description.trim(),
           updated: "Vừa cập nhật",
           url: libraryDraft.url.trim()
@@ -1528,12 +1532,22 @@ export default function App() {
   }
 
   function openLibraryEdit(item: LibraryItem) {
+    if (!canManageLibraryDivision(item.division)) {
+      setToast("Bạn chỉ có quyền quản lý tài liệu của division được phân công.");
+      setToastTone("error");
+      return;
+    }
     setEditingLibraryId(item.id);
     setLibraryDraft({ name: item.name, description: item.description, url: item.url || "" });
     setLibraryModal(true);
   }
 
   async function removeLibraryItem(item: LibraryItem) {
+    if (!canManageLibraryDivision(item.division)) {
+      setToast("Bạn chỉ có quyền quản lý tài liệu của division được phân công.");
+      setToastTone("error");
+      return;
+    }
     if (!window.confirm(`Xóa sheet "${item.name}" khỏi thư viện?`)) return;
     try {
       if (isBackendEnabled) {
@@ -1795,7 +1809,6 @@ export default function App() {
               {isDataModule && <button className={`create-button upload-data-button ${uploadingDrafts ? "is-uploading" : ""}`} onClick={() => void uploadPendingDrafts()} disabled={uploadingDrafts || pendingDraftCount === 0}>{uploadingDrafts ? <LoaderCircle className="upload-spinner" size={16}/> : <Database size={16}/>}<span>{uploadingDrafts ? uploadStage || "Đang upload..." : `Upload data${pendingDraftCount ? ` · ${pendingDraftCount}` : ""}`}</span>{uploadingDrafts && <span className="upload-button-progress" aria-hidden="true"><i/></span>}</button>}
               {isDataModule && <button className="outline-button data-refresh-button" onClick={() => void refreshModuleData()} aria-label="Tải lại dữ liệu mới nhất" title="Tải lại dữ liệu mới nhất"><RefreshCw size={15}/><span>Tải lại</span></button>}
               {isDataModule && canCreate && <button className="create-button desktop-create" onClick={openCreate}><Plus size={17}/> Tạo {config.singular}</button>}
-              {screen === "library" && canManageLibrary && <button className="create-button desktop-create" onClick={() => { setEditingLibraryId(undefined); setLibraryDraft({ name: "", description: "", url: "" }); setLibraryModal(true); }}><Plus size={17}/> Thêm sheet</button>}
             </div>
           </section>}
           {cacheRefreshWarning && <div className="cache-refresh-warning" role="status" aria-live="polite">
@@ -1953,27 +1966,10 @@ export default function App() {
                       <div><h3>{selectedEquipment.values.room || "Phòng chưa đặt tên"}</h3><p>{selectedEquipment.values.live || "Chưa gán Live"}</p></div>
                     </div>
                     <div className="equipment-detail-grid">
-                      {config.columns.map(column => {
-                        const specSection = EQUIPMENT_SPEC_SECTION_BY_FIELD[column.key];
-                        const value = selectedEquipment.values[column.key] || "—";
-                        return specSection ? (
-                          <button
-                            type="button"
-                            key={column.key}
-                            className={`equipment-detail-field equipment-detail-field-link ${column.key === "note" ? "field-wide" : ""}`}
-                            onClick={() => void openEquipmentSpecs(selectedEquipment, specSection)}
-                            aria-label={`Mở thông số ${column.label} của phòng ${selectedEquipment.values.room || ""}`}
-                          >
-                            <small>{column.label}<ChevronRight size={13}/></small>
-                            <span>{value}</span>
-                          </button>
-                        ) : (
-                          <article key={column.key} className={column.key === "note" ? "equipment-detail-field field-wide" : "equipment-detail-field"}>
-                            <small>{column.label}</small>
-                            <span>{value}</span>
-                          </article>
-                        );
-                      })}
+                      {config.columns.map(column => <article key={column.key} className={column.key === "note" ? "equipment-detail-field field-wide" : "equipment-detail-field"}>
+                        <small>{column.label}</small>
+                        <span>{selectedEquipment.values[column.key] || "—"}</span>
+                      </article>)}
                     </div>
                   </div>
                 ) : (
@@ -2000,8 +1996,6 @@ export default function App() {
                             </span>
                           </span>
                           <span className="equipment-room-name">{record.values.room || "Phòng chưa đặt tên"}</span>
-                          <span className="equipment-room-location">Phòng vận hành · {record.values.division || division}</span>
-                          <span className="equipment-room-live">{record.values.live || "Chưa gán Live"}</span>
                           {summaryFields.length > 0 && <span className="equipment-room-summary">
                             {summaryFields.map(([label, value]) => <span key={label}><small>{label}</small><b>{value}</b></span>)}
                           </span>}
@@ -2012,39 +2006,21 @@ export default function App() {
                     {!filtered.length && <div className="empty-state"><Database size={25}/><b>Không có phòng</b><span>Thử từ khóa khác hoặc thêm phòng mới.</span></div>}
                   </div>
                 ) : module === "hosts" ? (
-                  <div className="host-directory">
-                    <div className="host-directory-overview">
-                      <div className="host-overview-count">
-                        <span className="host-overview-metric-icon"><Users size={16}/></span>
-                        <span><small>MÃ HOST HIỂN THỊ</small><b>{filtered.length}<i> / {records.length}</i></b></span>
-                      </div>
-                      <span className="host-overview-divider"/>
-                      <div className="host-overview-group"><small>NHÓM MÃ</small><b>{effectiveHostGroup}</b></div>
-                    </div>
-                    {filtered.length ? <div className="host-directory-grid">
+                  <div className="host-directory-list">
+                    {filtered.length ? <div className="host-directory-rows">
                       {filtered.map((record, index) => {
                         const name = record.values.name?.trim() || "Chưa đặt tên";
                         const code = record.values.hostCode?.trim() || "Chưa có mã";
-                        const initials = name.split(/\s+/).slice(-2).map(part => part.charAt(0)).join("").toUpperCase();
                         const hasDraft = Object.values(recordDrafts).some(draft =>
                           draft.division === division &&
                           draft.module === "hosts" &&
                           draft.hostGroup === effectiveHostGroup &&
                           draft.record.id === record.id
                         );
-                        return <article className={`host-directory-card ${hasDraft ? "has-draft" : ""}`} key={record.id}>
-                          <div className="host-card-topline">
-                            <span className="host-card-index">{String(index + 1).padStart(2, "0")}</span>
-                            {hasDraft && <span className="host-card-draft">Chờ tải lên</span>}
-                          </div>
-                          <div className="host-card-person">
-                            <span className="host-card-avatar">{initials || "H"}</span>
-                            <div><h4>{name}</h4><span>Nhân sự livestream</span></div>
-                          </div>
-                          <div className="host-card-code">
-                            <span><small>MÃ HOST</small><b>{code}</b></span>
-                            <span className="host-card-code-mark"><Database size={15}/></span>
-                          </div>
+                        return <article className={`host-directory-row ${hasDraft ? "has-draft" : ""}`} key={record.id}>
+                          <span className="host-row-index">{String(index + 1).padStart(2, "0")}</span>
+                          <b className="host-row-name">{name}{hasDraft && <span className="host-card-draft">Chờ tải lên</span>}</b>
+                          <span className="host-row-code">{code}</span>
                           <div className="host-card-actions">
                             {canEditHost && <button type="button" className="host-edit-action" onClick={() => void openEdit(record)} aria-label={`Sửa ${name}`}><Pencil size={14}/> Sửa</button>}
                             {canDelete && <button type="button" className="host-delete-action" onClick={() => void handleDelete(record)} aria-label={`Xóa ${name}`} title="Xóa host"><Trash2 size={15}/></button>}
@@ -2079,15 +2055,19 @@ export default function App() {
 
           {screen === "library" && <section className="data-panel library-panel">
             <div className="library-toolbar"><div className="library-filter-tabs"><button className={libraryFilter === "all" ? "selected" : ""} onClick={() => setLibraryFilter("all")}>Tất cả</button><button className={libraryFilter === "CPD" ? "selected" : ""} onClick={() => setLibraryFilter("CPD")}>CPD</button><button className={libraryFilter === "P&G" ? "selected" : ""} onClick={() => setLibraryFilter("P&G")}>P&amp;G</button></div>
-              {canManageLibrary ? <button className="create-button library-mobile-create" onClick={() => { setEditingLibraryId(undefined); setLibraryDraft({ name: "", description: "", url: "" }); setLibraryModal(true); }}><Plus size={16}/> Thêm sheet</button> : <span className="permission-note"><LockKeyhole size={14}/> Chỉ superadmin được quản lý danh mục</span>}
+              {canManageLibraryDivision(division) ? <button className="create-button library-mobile-create" onClick={() => { setEditingLibraryId(undefined); setLibraryDraft({ name: "", description: "", url: "" }); setLibraryModal(true); }}><Plus size={16}/> Thêm sheet</button> : <span className="permission-note"><LockKeyhole size={14}/> Chỉ PIC division hoặc Superadmin được quản lý tài liệu</span>}
             </div>
-            <div className="library-grid">{visibleLibrary.map(item => <article className="library-card" key={item.id}>
-              <div className="library-icon"><FileText size={22}/></div><div className="library-card-heading"><span className="division-tag">{item.division}</span>{canManageLibrary && <span className="library-card-actions"><button className="icon-button" aria-label="Sửa sheet" onClick={() => openLibraryEdit(item)}><Pencil size={15}/></button><button className="icon-button" aria-label="Xóa sheet" onClick={() => void removeLibraryItem(item)}><Trash2 size={15}/></button></span>}</div>
-              <h3>{item.name}</h3><p>{item.description}</p><div className="library-card-footer"><span>Cập nhật {item.updated}</span>{item.url
-                ? <a className="text-button" href={item.url} target="_blank" rel="noreferrer">Mở sheet <ExternalLink size={14}/></a>
-                : <button className="text-button" disabled>Chưa có liên kết</button>}</div>
-            </article>)}</div>
-            <div className="asset-notice"><LockKeyhole size={15}/> Danh sách chỉ xem với Admin. Nút quản lý mô phỏng quyền Superadmin; chưa áp dụng phân quyền thật.</div>
+            <div className="library-table-wrap"><table className="data-table library-table">
+              <thead><tr><th>Division</th><th>Name</th><th>Description</th><th>Updated</th><th>URL</th>{canManageVisibleLibrary && <th>Thao tác</th>}</tr></thead>
+              <tbody>{visibleLibrary.map(item => <tr key={item.id}>
+                <td><span className="division-tag">{item.division}</span></td>
+                <td><span className="cell-strong">{item.name}</span></td>
+                <td className="library-description-cell">{item.description || "—"}</td>
+                <td>{item.updated || "—"}</td>
+                <td>{item.url ? <a className="library-open-link" href={item.url} target="_blank" rel="noreferrer">Mở sheet<ExternalLink size={14}/></a> : "—"}</td>
+                {canManageLibraryDivision(item.division) && <td><div className="row-actions"><button aria-label={`Sửa ${item.name}`} onClick={() => openLibraryEdit(item)}><Pencil size={15}/></button><button aria-label={`Xóa ${item.name}`} onClick={() => void removeLibraryItem(item)}><Trash2 size={15}/></button></div></td>}
+              </tr>)}</tbody>
+            </table>{!visibleLibrary.length && <div className="empty-state"><Database size={25}/><b>Chưa có sheet trong thư viện</b></div>}</div>
           </section>}
 
           {screen === "warning-checking" && <section className="future-panel">

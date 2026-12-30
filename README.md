@@ -125,7 +125,7 @@ ADMIN-CPD/
 - Thiết bị dùng bố cục tab `THIET_BI` từ cột A đến Z: DIVISION, Room, Live, ANYDESK, IP và các thông tin camera, đèn, phụ kiện. P&G được lưu là `PNG` trong sheet.
 - Trong module Quản lý thiết bị, mở chi tiết phòng rồi bấm vào CAM/LENS, đèn hoặc nút `Thông số phòng` để mở cửa sổ con lấy dữ liệu tương ứng từ `THONG_SO` cột A:AJ. Thông số camera được ghép theo ROOM và ưu tiên khớp LIVE.
 - Lịch được cache theo tài khoản/division trong `sessionStorage` tối đa 24 giờ để mở nhanh. Background, Title, Host và Thiết bị cache tối đa 1 giờ; ứng dụng cảnh báo trước 2 phút và tự làm mới khi cache hết hạn. Đăng xuất chỉ giữ cache Lịch. Có thể bấm `Tải lại` để yêu cầu dữ liệu mới ngay.
-- Quyền `admincpd` chỉ truy cập CPD; `adminpng` truy cập P&G và chỉ được xem danh sách `CPD ID` trong module Danh sách host; `superadmin` có quyền cả hai và quản trị tài khoản/thư viện. Trong nhóm `CPD ID`, `admincpd` (PIC CPD) chỉ được sửa bản ghi có sẵn; chỉ `superadmin` được tạo hoặc xóa. `adminpng` chỉ có quyền xem, còn backend Apps Script kiểm tra quyền cho cả thao tác đọc chéo division nói trên, từng bản ghi và upload theo lô; không chỉ dựa vào việc ẩn nút trên giao diện. `ECO ID` tiếp tục theo quyền CPD hiện hành.
+- Quyền `admincpd` chỉ truy cập CPD; `adminpng` truy cập P&G và chỉ được xem danh sách `CPD ID` trong module Danh sách host; `superadmin` có quyền cả hai và quản trị tài khoản. Trong nhóm `CPD ID`, `admincpd` (PIC CPD) chỉ được sửa bản ghi có sẵn; chỉ `superadmin` được tạo hoặc xóa. Với `LIBRARY`, PIC CPD (`admincpd`) chỉ thêm, sửa, xóa tài liệu CPD; PIC P&G (`adminpng`) chỉ thao tác tài liệu P&G; `superadmin` quản lý cả hai division. Apps Script kiểm tra quyền và không cho PIC chuyển tài liệu sang division khác.
 - Dashboard và các module tải dữ liệu theo nhu cầu. Warning Checking hiện là mục giữ chỗ, chưa có nghiệp vụ.
 
 ### Google Sheets đang được backend sử dụng
@@ -145,6 +145,7 @@ Quy tắc quan trọng:
 - Tài khoản đọc từ `LIST`: B `userid`, C `password`, D `name`, E `role`, F `avatar`, G `active` (nếu trống được xem là đang hoạt động). Role hợp lệ: `superadmin`, `admincpd`, `adminpng`.
 - **Mật khẩu hiện được lưu dạng văn bản trong `LIST!C`.** Chỉ cấp quyền xem workbook cho người được phép quản lý tài khoản; không tái sử dụng mật khẩu quan trọng.
 - Backend tự tạo `THIET_BI`/`THONG_SO` hoặc `LIBRARY`/`AUDIT_LOG` khi cần. Với các tab thiết bị đã có dữ liệu, backend giữ nguyên hàng tiêu đề và đọc/ghi theo vị trí cột A:Z/A:AJ đã thống nhất; chỉ thêm hàng tiêu đề khi tab hoàn toàn trống.
+- `LIBRARY` dùng các cột `Division`, `Name`, `Description`, `Updated`, `URL` theo thứ tự A:E. Backend vẫn đọc được định dạng cũ có thêm `ID` và `Status`; giao diện hiển thị danh sách dạng bảng theo các cột chính và nút mở sheet.
 
 ## 7. Xử lý lỗi thường gặp
 
