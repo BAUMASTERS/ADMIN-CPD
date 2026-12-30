@@ -7,7 +7,7 @@ import {
   CircleHelp, ExternalLink, ShieldCheck, RefreshCw, HardDrive, LoaderCircle, AlertCircle,
   SlidersHorizontal, LogOut
 } from "lucide-react";
-import { listRecords, uploadRecordDrafts } from "./services/records";
+import { listRecords, saveRecord, uploadRecordDrafts } from "./services/records";
 import {
   clearAdminSession,
   deleteAdminAccount,
@@ -530,8 +530,6 @@ export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => localStorage.getItem("force-shadow-theme-v2") === "dark" ? "dark" : "light");
   const [mobileMenu, setMobileMenu] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem("fs-sidebar-collapsed") === "true");
-  const [workspaceOpen, setWorkspaceOpen] = useState(false);
-  const [workspaceMenuPosition, setWorkspaceMenuPosition] = useState({ top: 0, left: 0, width: 0 });
   const [adminSession, setAdminSession] = useState<AdminSession | null>(() => getAdminSession());
   const [dashboardSchedules, setDashboardSchedules] = useState<RecordItem[]>([]);
   const [dashboardLoading, setDashboardLoading] = useState(false);
@@ -569,6 +567,9 @@ export default function App() {
   const [equipmentSpecsError, setEquipmentSpecsError] = useState("");
   const [equipmentSpecsRecord, setEquipmentSpecsRecord] = useState<RecordItem | null>(null);
   const [equipmentSpecsSection, setEquipmentSpecsSection] = useState<EquipmentSpecSection>("camera");
+  const [equipmentSpecsEditing, setEquipmentSpecsEditing] = useState(false);
+  const [equipmentSpecsSaving, setEquipmentSpecsSaving] = useState(false);
+  const [equipmentSpecsDraft, setEquipmentSpecsDraft] = useState<Record<string, string>>({});
   const [scheduleHostRecords, setScheduleHostRecords] = useState<{ eco: RecordItem[]; cpd: RecordItem[] }>({
     eco: [],
     cpd: []
@@ -1006,17 +1007,6 @@ export default function App() {
   const activeProfileName = activeProfile?.name || (isBackendEnabled ? adminSession?.username : "Admin CPD");
   const activeProfileInitials = activeProfileName?.slice(0, 2).toUpperCase() || "AD";
 
-  function toggleWorkspaceMenu(event: MouseEvent<HTMLButtonElement>) {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const isDesktopCollapsed = window.innerWidth > 760 && sidebarCollapsed;
-    setWorkspaceMenuPosition({
-      top: bounds.bottom + 7,
-      left: isDesktopCollapsed ? bounds.right + 7 : bounds.left,
-      width: isDesktopCollapsed ? 215 : bounds.width
-    });
-    setWorkspaceOpen(current => !current);
-  }
-
   async function handleLogin(event: FormEvent) {
     event.preventDefault();
     setLoginPending(true);
@@ -1105,9 +1095,16 @@ export default function App() {
   async function openEquipmentSpecs(record: RecordItem, section: EquipmentSpecSection) {
     setEquipmentSpecsSection(section);
     setEquipmentSpecsOpen(true);
+    setEquipmentSpecsEditing(false);
     setEquipmentSpecsLoading(true);
     setEquipmentSpecsError("");
     setEquipmentSpecsRecord(null);
+    const initialDraft: Record<string, string> = {};
+    equipmentSettingsConfig.columns.forEach(column => { initialDraft[column.key] = ""; });
+    initialDraft.division = record.values.division || (division === "P&G" ? "PNG" : "CPD");
+    initialDraft.room = record.values.room || "";
+    initialDraft.live = record.values.live || "";
+    setEquipmentSpecsDraft(initialDraft);
     const normalize = (value: string) => value.trim().toLocaleUpperCase("vi").replace(/\s+/g, " ");
     try {
       const settings = await listRecords("equipment", division, "THONG_SO");
@@ -1115,15 +1112,43 @@ export default function App() {
         normalize(item.values.room || "") === normalize(record.values.room || "")
       );
       const live = normalize(record.values.live || "");
-      setEquipmentSpecsRecord(
+      const matchedRecord =
         roomMatches.find(item => live && normalize(item.values.live || "") === live) ||
         roomMatches[0] ||
-        null
-      );
+        null;
+      setEquipmentSpecsRecord(matchedRecord);
+      if (matchedRecord) setEquipmentSpecsDraft(current => ({ ...current, ...matchedRecord.values }));
     } catch (error) {
-      setEquipmentSpecsError(error instanceof Error ? error.message : "Không thể tải thông số phòng.");
+      setEquipmentSpecsError(error instanceof Error ? error.message : "Không thể tải thông số chi tiết.");
     } finally {
       setEquipmentSpecsLoading(false);
+    }
+  }
+
+  async function saveEquipmentSpecs() {
+    if (!selectedEquipment) return;
+    setEquipmentSpecsSaving(true);
+    try {
+      await saveRecord("equipment", equipmentSpecsDraft, equipmentSpecsRecord || undefined, division, "THONG_SO");
+      const refreshed = await listRecords("equipment", division, "THONG_SO", true);
+      const normalize = (value: string) => value.trim().toLocaleUpperCase("vi").replace(/\s+/g, " ");
+      const room = normalize(equipmentSpecsDraft.room || selectedEquipment.values.room || "");
+      const live = normalize(equipmentSpecsDraft.live || selectedEquipment.values.live || "");
+      const updatedRecord = refreshed.find(item =>
+        normalize(item.values.room || "") === room &&
+        normalize(item.values.live || "") === live
+      );
+      if (!updatedRecord) throw new Error("Đã lưu nhưng không tìm thấy thông số vừa cập nhật. Hãy tải lại dữ liệu.");
+      setEquipmentSpecsRecord(updatedRecord);
+      setEquipmentSpecsDraft(updatedRecord.values);
+      setEquipmentSpecsEditing(false);
+      setToast("Đã lưu thông số chi tiết.");
+      setToastTone("success");
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "Không thể lưu thông số chi tiết.");
+      setToastTone("error");
+    } finally {
+      setEquipmentSpecsSaving(false);
     }
   }
 
@@ -1774,14 +1799,6 @@ export default function App() {
       <div className={`workspace ${sidebarCollapsed ? "sidebar-layout-collapsed" : ""}`}>
         <aside className={`sidebar ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${mobileMenu ? "sidebar-open" : ""}`}>
           <div className="sidebar-header"><span className="workspace-caption">FORCE SHADOW</span><button className="sidebar-toggle desktop-sidebar-toggle" onClick={() => setSidebarCollapsed(current => !current)} aria-label={sidebarCollapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"} title={sidebarCollapsed ? "Mở rộng" : "Thu gọn"}>{sidebarCollapsed ? <ChevronRight size={17}/> : <ChevronLeft size={17}/>}</button></div>
-          <div className="workspace-selector">
-            <button className="workspace-switch" aria-expanded={workspaceOpen} aria-haspopup="true" aria-label={`Division đang làm việc: ${division} MASTER`} onClick={toggleWorkspaceMenu}>
-              <span className="workspace-avatar">{division === "CPD" ? "C" : "P"}</span><span className="sidebar-copy"><b>{division} MASTER</b><small>Division đang làm việc</small></span><ChevronDown size={16}/>
-            </button>
-            {workspaceOpen && <div className="workspace-menu" style={{ position: "fixed", top: workspaceMenuPosition.top, left: workspaceMenuPosition.left, width: workspaceMenuPosition.width }} role="group" aria-label="Chọn division">
-              {(["CPD", "P&G"] as Division[]).map(option => <button key={option} className={division === option ? "selected" : ""} disabled={!canAccessDivision(adminSession?.role, option)} onClick={() => { setDivision(option); setWorkspaceOpen(false); }}><span className="workspace-avatar">{option === "CPD" ? "C" : "P"}</span><span><b>{option} MASTER</b><small>{division === option ? "Đang làm việc" : canAccessDivision(adminSession?.role, option) ? "Chuyển division" : "Không có quyền"}</small></span>{canAccessDivision(adminSession?.role, option) && <Check size={15}/>}</button>)}
-            </div>}
-          </div>
           <nav className="side-nav">{navButton("dashboard", "Tổng quan", LayoutDashboard)}</nav>
           <nav className="side-nav">
             {moduleKeys.map(key => navButton(
@@ -1956,7 +1973,7 @@ export default function App() {
                     <div className="equipment-detail-heading">
                       <button type="button" className="outline-button" onClick={() => setSelectedEquipmentId(null)}><ChevronLeft size={16}/> Danh sách phòng</button>
                       <div className="equipment-detail-actions">
-                        <button type="button" className="outline-button" onClick={() => void openEquipmentSpecs(selectedEquipment, "camera")}><SlidersHorizontal size={15}/> Thông số phòng</button>
+                        <button type="button" className="outline-button" onClick={() => void openEquipmentSpecs(selectedEquipment, "camera")}><SlidersHorizontal size={15}/> Thông số chi tiết</button>
                         <button type="button" className="outline-button" onClick={() => void openEdit(selectedEquipment)}><Pencil size={15}/> Chỉnh sửa</button>
                         <button type="button" className="outline-button equipment-delete-button" onClick={() => void handleDelete(selectedEquipment)}><Trash2 size={15}/> Xóa</button>
                       </div>
@@ -2130,22 +2147,45 @@ export default function App() {
       }}>
         <section className="equipment-spec-window" role="dialog" aria-modal="true" aria-labelledby="equipment-spec-title">
           <header className="equipment-spec-header">
-            <div><span className="eyebrow"><span/> THÔNG SỐ PHÒNG</span><h2 id="equipment-spec-title">{selectedEquipment?.values.room || "Phòng"}</h2><p>{selectedEquipment?.values.live || "Thông số thiết bị"}</p></div>
-            <button type="button" className="icon-button" aria-label="Đóng thông số" onClick={() => setEquipmentSpecsOpen(false)}><X size={19}/></button>
+            <div><span className="eyebrow"><span/> THÔNG SỐ CHI TIẾT</span><h2 id="equipment-spec-title">{selectedEquipment?.values.room || "Phòng"}</h2><p>{selectedEquipment?.values.live || "Thông số thiết bị"}</p></div>
+            <div className="equipment-spec-header-actions">
+              {!equipmentSpecsLoading && !equipmentSpecsError && (equipmentSpecsEditing
+                ? <>
+                  <button type="button" className="outline-button" disabled={equipmentSpecsSaving} onClick={() => {
+                    if (equipmentSpecsRecord) setEquipmentSpecsDraft(equipmentSpecsRecord.values);
+                    setEquipmentSpecsEditing(false);
+                  }}>Hủy sửa</button>
+                  <button type="button" className="create-button" disabled={equipmentSpecsSaving} onClick={() => void saveEquipmentSpecs()}><Check size={15}/>{equipmentSpecsSaving ? "Đang lưu..." : "Lưu"}</button>
+                </>
+                : <button type="button" className="outline-button equipment-spec-edit-button" onClick={() => setEquipmentSpecsEditing(true)}><Pencil size={15}/>{equipmentSpecsRecord ? "Chỉnh sửa" : "Thêm thông số"}</button>)}
+              <button type="button" className="icon-button" aria-label="Đóng thông số chi tiết" onClick={() => setEquipmentSpecsOpen(false)}><X size={19}/></button>
+            </div>
           </header>
           <nav className="equipment-spec-tabs" aria-label="Nhóm thông số">
             {EQUIPMENT_SPEC_SECTIONS.map(section => <button key={section.key} type="button" className={equipmentSpecsSection === section.key ? "selected" : ""} onClick={() => setEquipmentSpecsSection(section.key)}>{section.label}</button>)}
           </nav>
           <div className="equipment-spec-content">
-            {equipmentSpecsLoading ? <div className="equipment-spec-state"><LoaderCircle className="upload-spinner" size={22}/><span>Đang tải thông số phòng...</span></div>
+            {equipmentSpecsLoading ? <div className="equipment-spec-state"><LoaderCircle className="upload-spinner" size={22}/><span>Đang tải thông số chi tiết...</span></div>
               : equipmentSpecsError ? <div className="equipment-spec-state equipment-spec-error" role="alert">{equipmentSpecsError}</div>
-              : !equipmentSpecsRecord ? <div className="equipment-spec-state">Chưa có thông số cho phòng và Live này trong tab THONG_SO.</div>
+              : !equipmentSpecsRecord && !equipmentSpecsEditing ? <div className="equipment-spec-state">Chưa có thông số cho phòng và Live này trong tab THONG_SO.</div>
               : equipmentSpecsSection === "camera" ? <div className="equipment-spec-camera-grid">
                 {(["cam1", "cam2"] as const).map((camera, index) => <section className="equipment-spec-group" key={camera}>
                   <h3>Camera {index + 1}</h3>
-                  <div className="equipment-spec-grid">{equipmentSpecColumns.filter(column => column.key.startsWith(camera)).map(column => <article key={column.key}><small>{column.label}</small><b>{equipmentSpecsRecord.values[column.key] || "—"}</b></article>)}</div>
+                  <div className="equipment-spec-grid">{equipmentSpecColumns.filter(column => column.key.startsWith(camera)).map(column => <article key={column.key}>
+                    <small>{column.label}</small>
+                    {equipmentSpecsEditing
+                      ? <input aria-label={column.label} value={equipmentSpecsDraft[column.key] || ""} onChange={event => setEquipmentSpecsDraft(current => ({ ...current, [column.key]: event.target.value }))}/>
+                      : <b>{equipmentSpecsRecord?.values[column.key] || "—"}</b>}
+                  </article>)}</div>
                 </section>)}
-              </div> : <div className="equipment-spec-grid">{equipmentSpecColumns.map(column => <article key={column.key}><small>{column.label}</small><b>{equipmentSpecsRecord.values[column.key] || "—"}</b></article>)}</div>}
+              </div> : <div className="equipment-spec-grid">{equipmentSpecColumns.map(column => <article key={column.key}>
+                <small>{column.label}</small>
+                {equipmentSpecsEditing
+                  ? column.key === "note"
+                    ? <textarea aria-label={column.label} value={equipmentSpecsDraft[column.key] || ""} onChange={event => setEquipmentSpecsDraft(current => ({ ...current, [column.key]: event.target.value }))}/>
+                    : <input aria-label={column.label} value={equipmentSpecsDraft[column.key] || ""} onChange={event => setEquipmentSpecsDraft(current => ({ ...current, [column.key]: event.target.value }))}/>
+                  : <b>{equipmentSpecsRecord?.values[column.key] || "—"}</b>}
+              </article>)}</div>}
           </div>
         </section>
       </div>}
