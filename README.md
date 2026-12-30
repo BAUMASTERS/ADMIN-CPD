@@ -134,7 +134,7 @@ Các spreadsheet ID được khai báo trong `appscript/code.gs`; kiểm tra cá
 
 | Workbook | Nội dung |
 | --- | --- |
-| `1Wqkll2nltkSJ593bgmDKbWgwXcS59nzzsdR7cqY3h8E` | Nguồn dữ liệu CPD: lịch tháng `T{tháng}.{năm}`, Title, Background, ECO ID và CPD ID. |
+| `1RYT-jopHIj7vy3ZylwOJCUkbeR2Jlxyk61kdlJCwuT0` | Nguồn dữ liệu CPD: lịch tháng `T{tháng}.{năm}`, Title, Background, ECO ID và CPD ID. |
 | `1h2Np6UVDI6RmjBtJyZByi8gaDapV9g-RtNvElzpDc4U` | Sheet tài khoản `LIST`, lịch P&G `LỊCH SẮP TỚI`, thiết bị `THIET_BI` và thông số `THONG_SO`, thư viện `LIBRARY` và `AUDIT_LOG`. |
 | `1bNco8_NAVBWDxeotX9AZrIrougKND7xhRLZhO9NFid8` | Tracking CPD. |
 | `1-c5kYP09R_uuxM_161N3P_oC2L0gOjyE8fOdL7uSf3w` | Tracking P&G. |

@@ -254,12 +254,20 @@ function listScheduleRecordsFromSheet_(source) {
   if (lastRow < 2) return [];
   const columnIndexes = getScheduleColumnIndexes_(sheet, source.id);
   const width = Math.max(sheet.getLastColumn(), 20);
-  return sheet.getRange(2, 1, lastRow - 1, width).getDisplayValues()
+  const range = sheet.getRange(2, 1, lastRow - 1, width);
+  const displayRows = range.getDisplayValues();
+  const rawRows = range.getValues();
+  const timeZone = sheet.getParent().getSpreadsheetTimeZone();
+  return displayRows
     .map((row, index) => {
       const values = {};
       Object.keys(columnIndexes).forEach(key => {
         values[key] = row[columnIndexes[key]] || '';
       });
+      const rawDate = rawRows[index][columnIndexes.date];
+      if (rawDate instanceof Date && !isNaN(rawDate.getTime())) {
+        values.date = Utilities.formatDate(rawDate, timeZone, 'yyyy-MM-dd');
+      }
       return {
         rowNumber: index + 2,
         sourceId: source.id,
@@ -1225,7 +1233,7 @@ function getScheduleSheetBySource_(sourceId, division) {
 }
 
 function isCpdMonthlyScheduleSource_(sourceId) {
-  return /^T(?:0?[1-9]|1[0-2])\.\d{4}$/.test(String(sourceId || ''));
+  return /^T(?:0?[1-9]|1[0-2])\.\d{4}$/.test(String(sourceId || '').trim());
 }
 
 function getScheduleSourcesForDivision_(division, cpdSpreadsheet) {
@@ -1239,17 +1247,24 @@ function getScheduleSourcesForDivision_(division, cpdSpreadsheet) {
     const monthlySheets = spreadsheet.getSheets()
       .filter(function(sheet) { return isCpdMonthlyScheduleSource_(sheet.getName()); })
       .sort(function(left, right) {
-        const leftMatch = left.getName().match(/^T(\d{1,2})\.(\d{4})$/);
-        const rightMatch = right.getName().match(/^T(\d{1,2})\.(\d{4})$/);
+        const leftMatch = left.getName().trim().match(/^T(\d{1,2})\.(\d{4})$/);
+        const rightMatch = right.getName().trim().match(/^T(\d{1,2})\.(\d{4})$/);
         const leftDate = Number(leftMatch[2]) * 12 + Number(leftMatch[1]);
         const rightDate = Number(rightMatch[2]) * 12 + Number(rightMatch[1]);
         return leftDate - rightDate;
       });
     if (!monthlySheets.length) {
-      throw new Error('Không tìm thấy sheet lịch CPD theo mẫu tên T{tháng}.{năm}, ví dụ T12.2026.');
+      const availableSheets = spreadsheet.getSheets()
+        .map(function(sheet) { return sheet.getName(); })
+        .slice(0, 20)
+        .join(', ');
+      throw new Error(
+        'Không tìm thấy sheet lịch CPD theo mẫu tên T{tháng}.{năm}, ví dụ T12.2026. ' +
+        'Các tab trong workbook: ' + (availableSheets || '(không có tab)')
+      );
     }
     monthlySheets.forEach(function(sheet) {
-      sources.push({ id: sheet.getName(), sheet: sheet });
+      sources.push({ id: sheet.getName().trim(), sheet: sheet });
     });
   } else {
     const megaSpreadsheet = SpreadsheetApp.openById(ADMIN_MEGA_SCHEDULE_SPREADSHEET_ID);

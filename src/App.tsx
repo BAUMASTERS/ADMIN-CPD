@@ -553,8 +553,15 @@ function parseRecordDate(value: string, year: number) {
     month = Number(iso[2]);
     day = Number(iso[3]);
   } else if (localized) {
-    day = Number(localized[1]);
-    month = Number(localized[2]);
+    const first = Number(localized[1]);
+    const second = Number(localized[2]);
+    if (first <= 12 && second > 12) {
+      month = first;
+      day = second;
+    } else {
+      day = first;
+      month = second;
+    }
     recordYear = localized[3]
       ? Number(localized[3].length === 2 ? `20${localized[3]}` : localized[3])
       : year;
@@ -1120,6 +1127,10 @@ export default function App() {
   });
 
   const scheduleRecords = displayedRecords;
+  const hasReadableScheduleDate = useMemo(
+    () => scheduleRecords.some(record => Boolean(parseRecordDate(record.values.date || "", selectedDate.getFullYear()))),
+    [scheduleRecords, selectedDate.getFullYear()]
+  );
   const allDailySessionGroups = useMemo(() => groupScheduleKeepSessions(
     scheduleRecords,
     selectedDate.getFullYear()
@@ -2141,7 +2152,15 @@ export default function App() {
                         </article>;
                     })}
                   </div>
-                  {!dailySessionGroups.length && <div className="empty-state"><CalendarDays size={25}/><b>Không có lịch trong ngày</b><span>Thử chọn ngày khác hoặc đổi bộ lọc.</span></div>}
+                  {!dailySessionGroups.length && <div className="empty-state"><CalendarDays size={25}/><b>{!scheduleRecords.length
+                    ? "Chưa có dữ liệu lịch"
+                    : !hasReadableScheduleDate
+                      ? "Không nhận diện được ngày trong dữ liệu lịch"
+                      : "Không có lịch trong ngày"}</b><span>{!scheduleRecords.length
+                    ? "Kiểm tra các tab lịch tháng trong workbook."
+                    : !hasReadableScheduleDate
+                      ? "Kiểm tra cột Ngày và định dạng ngày trong sheet lịch."
+                      : "Thử chọn ngày khác hoặc đổi bộ lọc."}</span></div>}
                 </div>
                 <button type="button" className="schedule-scroll-top" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} aria-label="Cuộn lên đầu trang" title="Lên đầu trang"><ArrowUp size={16}/></button>
               </section>
