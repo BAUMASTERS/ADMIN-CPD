@@ -341,7 +341,7 @@ export async function logoutAdmin() {
   const session = getAdminSession();
   clearAdminSession(true);
   if (!session) return;
-  await callBackend("adminLogout", { token: session.token });
+  await callBackend("adminLogout", { token: session.token }, true);
 }
 
 export async function listBackendRecords(
@@ -413,17 +413,17 @@ export async function saveAdminLibraryItem(item: {
   url: string;
 }): Promise<void> {
   const session = requireSession();
-  await callBackend("adminSaveLibrary", { token: session.token, item });
+  await callBackend("adminSaveLibrary", { token: session.token, item }, true);
 }
 
 export async function deleteAdminLibraryItem(item: { id: string; rowNumber: number; version: string }): Promise<void> {
   const session = requireSession();
-  await callBackend("adminDeleteLibrary", { token: session.token, item });
+  await callBackend("adminDeleteLibrary", { token: session.token, item }, true);
 }
 
 export async function createAdminAccount(username: string, password: string): Promise<void> {
   const session = requireSession();
-  await callBackend("adminCreateUser", { token: session.token, username, password });
+  await callBackend("adminCreateUser", { token: session.token, username, password }, true);
 }
 
 export async function saveAdminAccountRecord(account: AdminAccountDraft): Promise<boolean> {
@@ -455,7 +455,7 @@ export async function updateOwnAdminProfile(profile: { password?: string; avatar
 
 export async function setAdminAccountActive(username: string, active: boolean): Promise<void> {
   const session = requireSession();
-  await callBackend("adminSetUserActive", { token: session.token, username, active });
+  await callBackend("adminSetUserActive", { token: session.token, username, active }, true);
 }
 
 export async function saveDashboardTracking(record: RecordItem, division: "CPD" | "P&G"): Promise<void> {
@@ -464,7 +464,7 @@ export async function saveDashboardTracking(record: RecordItem, division: "CPD" 
     token: session.token,
     division,
     record: { rowNumber: record.rowNumber, version: record.version, values: record.values }
-  });
+  }, true);
 }
 
 export async function saveBackendRecord(
@@ -486,7 +486,7 @@ export async function saveBackendRecord(
       version: existing?.version,
       values
     }
-  });
+  }, true);
 }
 
 export async function saveBackendScheduleBatch(
@@ -569,18 +569,28 @@ export async function deleteBackendRecord(
     division,
     rowNumber: record.rowNumber,
     version: record.version
-  });
+  }, true);
 }
 
-async function callBackend<T>(action: string, payload: Record<string, unknown>): Promise<T> {
+function callBackend<T>(action: string, payload: Record<string, unknown>): Promise<T>;
+function callBackend(action: string, payload: Record<string, unknown>, allowMissingData: true): Promise<void>;
+async function callBackend<T>(
+  action: string,
+  payload: Record<string, unknown>,
+  allowMissingData = false
+): Promise<T | void> {
   const envelope = await request<ApiEnvelope<T>>("", {
     method: "POST",
     body: JSON.stringify({ action, payload })
   });
   if (!envelope.success) throw new Error(envelope.error || "Apps Script request thất bại.");
-  if (!("data" in envelope)) throw new Error("Apps Script trả phản hồi không đầy đủ.");
+  if (!("data" in envelope) || envelope.data === undefined) {
+    if (!allowMissingData) throw new Error("Apps Script trả phản hồi không đầy đủ.");
+    invalidateAfterMutation(action, payload);
+    return;
+  }
   invalidateAfterMutation(action, payload);
-  return envelope.data as T;
+  return envelope.data;
 }
 
 export function peekReadCache<T>(key: string): T | undefined {
