@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import {
   ArrowUp, CalendarDays, ChevronDown, ChevronLeft, ChevronRight,
   Database, FileText, FolderOpen, LockKeyhole, Menu, Moon,
@@ -10,6 +10,7 @@ import {
 import { listRecords, saveRecord, uploadRecordDrafts } from "./services/records";
 import {
   clearAdminSession,
+  ADMIN_SESSION_EXPIRED_EVENT,
   deleteAdminAccount,
   deleteAdminLibraryItem,
   getReadCacheExpiresAt,
@@ -357,11 +358,20 @@ function isCpdIdHostGroup(hostGroup: string) {
 }
 
 function SeasonalLayer() {
-  const quarter = Math.floor(new Date().getMonth() / 3) + 1;
-  const symbols = ["", "✿", "✿", "🍁", "❄"];
-  const symbol = symbols[quarter] || "✿";
+  const month = new Date().getMonth() + 1;
+  const season = month === 1
+    ? { name: "peach", symbol: "✿" }
+    : month <= 3
+      ? { name: "apricot", symbol: "✿" }
+      : month <= 6
+        ? { name: "flamboyant", symbol: "✿" }
+        : month <= 8
+          ? { name: "maple", symbol: "🍁" }
+          : month <= 10
+            ? { name: "bougainvillea", symbol: "✿" }
+            : { name: "snow", symbol: "❄" };
   return (
-    <div className={`seasonal-layer season-q${quarter}`} aria-hidden="true">
+    <div className={`seasonal-layer season-${season.name}`} aria-hidden="true">
       {Array.from({ length: 18 }, (_, index) => (
         <span
           key={index}
@@ -372,7 +382,7 @@ function SeasonalLayer() {
             "--fall-drift": `${((index * 29) % 120) - 60}px`
           } as CSSProperties}
         >
-          {symbol}
+          {season.symbol}
         </span>
       ))}
     </div>
@@ -750,6 +760,7 @@ export default function App() {
   const [now, setNow] = useState(() => new Date());
   const [library, setLibrary] = useState(initialLibrary);
   const [libraryFilter, setLibraryFilter] = useState<"all" | Division>("all");
+  const [librarySearch, setLibrarySearch] = useState("");
   const [libraryModal, setLibraryModal] = useState(false);
   const [librarySaving, setLibrarySaving] = useState(false);
   const [editingLibraryId, setEditingLibraryId] = useState<string | undefined>();
@@ -768,6 +779,21 @@ export default function App() {
   const accountMenuRef = useRef<HTMLDivElement>(null);
 
   const isDataModule = moduleKeys.includes(screen as ModuleKey);
+
+  useEffect(() => {
+    const handleExpiredSession = (event: Event) => {
+      const message = (event as CustomEvent<string>).detail;
+      setLoginError(message || "Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại.");
+      setAdminSession(null);
+      setRecords([]);
+      setDashboardSchedules([]);
+      setRecordDrafts({});
+      setAccountModal(false);
+      setLibraryModal(false);
+    };
+    window.addEventListener(ADMIN_SESSION_EXPIRED_EVENT, handleExpiredSession);
+    return () => window.removeEventListener(ADMIN_SESSION_EXPIRED_EVENT, handleExpiredSession);
+  }, []);
   const module = (isDataModule ? screen : "schedules") as ModuleKey;
   const config = moduleConfig[module];
   const activeAdminRole = isBackendEnabled ? adminSession?.role : demoRole;
@@ -885,10 +911,6 @@ export default function App() {
         const message = error instanceof Error ? error.message : "Không thể tải dữ liệu.";
         setToastTone("error");
         setToast(message);
-        if (/phiên đăng nhập hết hạn|phiên đăng nhập không hợp lệ/i.test(message)) {
-          clearAdminSession();
-          setAdminSession(null);
-        }
       });
     return () => { active = false; };
   }, [module, isDataModule, division, hostGroup, effectiveHostGroup, moduleScheduleDate, adminSession]);
@@ -1173,7 +1195,11 @@ export default function App() {
   const screenTitle = isDataModule ? config.title
     : screen === "dashboard" ? "Tổng quan" : screen === "library" ? "Thư viện" : screen === "admin-users" ? "Tài khoản admin"
       : "Warning Checking";
-  const visibleLibrary = library.filter(item => libraryFilter === "all" || item.division === libraryFilter);
+  const normalizedLibrarySearch = librarySearch.trim().toLocaleLowerCase();
+  const visibleLibrary = library.filter(item =>
+    (libraryFilter === "all" || item.division === libraryFilter) &&
+    (!normalizedLibrarySearch || item.name.toLocaleLowerCase().includes(normalizedLibrarySearch))
+  );
   const canManageVisibleLibrary = visibleLibrary.some(item => canManageLibraryDivision(item.division)) ||
     canManageLibraryDivision(division);
   const ownAccount = accounts.find(account =>
@@ -2298,7 +2324,9 @@ export default function App() {
           </>}
 
           {screen === "library" && <section className="data-panel library-panel">
-            <div className="library-toolbar"><div className="library-filter-tabs"><button className={libraryFilter === "all" ? "selected" : ""} onClick={() => setLibraryFilter("all")}>Tất cả</button><button className={libraryFilter === "CPD" ? "selected" : ""} onClick={() => setLibraryFilter("CPD")}>CPD</button><button className={libraryFilter === "P&G" ? "selected" : ""} onClick={() => setLibraryFilter("P&G")}>P&amp;G</button></div>
+            <div className="library-toolbar"><div className="library-toolbar-controls"><div className="library-filter-tabs"><button className={libraryFilter === "all" ? "selected" : ""} onClick={() => setLibraryFilter("all")}>Tất cả</button><button className={libraryFilter === "CPD" ? "selected" : ""} onClick={() => setLibraryFilter("CPD")}>CPD</button><button className={libraryFilter === "P&G" ? "selected" : ""} onClick={() => setLibraryFilter("P&G")}>P&amp;G</button></div>
+                <label className="table-search library-search"><Search size={16}/><input aria-label="Tìm tên tài liệu" placeholder="Tìm tên tài liệu..." value={librarySearch} onChange={event => setLibrarySearch(event.target.value)}/></label>
+              </div>
               {canManageLibraryDivision(division) ? <button className="create-button library-mobile-create" onClick={() => { setEditingLibraryId(undefined); setLibraryDraft({ name: "", description: "", url: "" }); setLibraryModal(true); }}><Plus size={16}/> Thêm sheet</button> : <span className="permission-note"><LockKeyhole size={14}/> Chỉ PIC division hoặc Superadmin được quản lý tài liệu</span>}
             </div>
             <div className="library-table-wrap"><table className="data-table library-table">
@@ -2311,7 +2339,23 @@ export default function App() {
                 <td>{item.url ? <a className="library-open-link" href={item.url} target="_blank" rel="noreferrer">Mở sheet<ExternalLink size={14}/></a> : "—"}</td>
                 {canManageLibraryDivision(item.division) && <td><div className="row-actions"><button aria-label={`Sửa ${item.name}`} onClick={() => openLibraryEdit(item)}><Pencil size={15}/></button><button aria-label={`Xóa ${item.name}`} onClick={() => void removeLibraryItem(item)}><Trash2 size={15}/></button></div></td>}
               </tr>)}</tbody>
-            </table>{!visibleLibrary.length && <div className="empty-state"><Database size={25}/><b>Chưa có sheet trong thư viện</b></div>}</div>
+            </table></div>
+            <div className="library-mobile-list">{visibleLibrary.map(item => (
+              <article className="library-mobile-card" key={item.id}>
+                <header><span className="division-tag">{item.division}</span>
+                  {canManageLibraryDivision(item.division) && <div className="row-actions">
+                    <button aria-label={`Sửa ${item.name}`} onClick={() => openLibraryEdit(item)}><Pencil size={15}/></button>
+                    <button aria-label={`Xóa ${item.name}`} onClick={() => void removeLibraryItem(item)}><Trash2 size={15}/></button>
+                  </div>}
+                </header>
+                <h3>{item.name}</h3>
+                <p>{item.description || "Không có mô tả."}</p>
+                <footer><span>{item.updated || "—"}</span>
+                  {item.url && <a className="library-open-link" href={item.url} target="_blank" rel="noreferrer">Mở sheet<ExternalLink size={14}/></a>}
+                </footer>
+              </article>
+            ))}</div>
+            {!visibleLibrary.length && <div className="empty-state"><Database size={25}/><b>{normalizedLibrarySearch ? "Không tìm thấy tài liệu" : "Chưa có sheet trong thư viện"}</b><span>{normalizedLibrarySearch ? "Thử từ khóa khác." : ""}</span></div>}
           </section>}
 
           {screen === "warning-checking" && <section className="future-panel">

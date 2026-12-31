@@ -29,7 +29,8 @@ function adminLogin(username, password, requestedDivision) {
   CacheService.getScriptCache().put(token, JSON.stringify({
     username: directoryUser.username,
     role: directoryUser.role,
-    passwordVersion: directoryUser.passwordVersion
+    passwordVersion: directoryUser.passwordVersion,
+    issuedAt: Date.now()
   }), ADMIN_SESSION_SECONDS);
   cacheAccountAuthState_(directoryUser);
   return {
@@ -371,8 +372,15 @@ function requireAdminAccess_(token, requiredRole) {
     CacheService.getScriptCache().remove(String(token));
     throw new Error('Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.');
   }
-  const username = normalizeUsername_(session.username);
   const cache = CacheService.getScriptCache();
+  const issuedAt = Number(session.issuedAt);
+  if (!Number.isFinite(issuedAt) || issuedAt <= 0) {
+    session.issuedAt = Date.now();
+  } else if (Date.now() - issuedAt >= ADMIN_SESSION_MAX_AGE_SECONDS * 1000) {
+    cache.remove(String(token));
+    throw new Error('Phiên đăng nhập đã hết thời lượng tối đa. Vui lòng đăng nhập lại.');
+  }
+  const username = normalizeUsername_(session.username);
   const authCacheKey = accountAuthCacheKey_(username);
   let directoryUser = cache.get(authCacheKey);
   try {
@@ -396,6 +404,7 @@ function requireAdminAccess_(token, requiredRole) {
   if (requiredRole === 'superadmin' && directoryUser.role !== 'superadmin') {
     throw new Error('Bạn không có quyền thực hiện thao tác quản trị tài khoản.');
   }
+  cache.put(String(token), JSON.stringify(session), ADMIN_SESSION_SECONDS);
   return {
     username: directoryUser.username,
     role: directoryUser.role,

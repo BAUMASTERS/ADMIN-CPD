@@ -59,6 +59,7 @@ type ApiEnvelope<T> = {
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim() || "";
 const SESSION_KEY = "force-shadow-session";
+export const ADMIN_SESSION_EXPIRED_EVENT = "force-shadow-session-expired";
 const READ_CACHE_PREFIX = "force-shadow-read-cache:";
 const READ_CACHE_TTL_MS = 3_600_000;
 const SCHEDULE_CACHE_TTL_MS = 86_400_000;
@@ -278,10 +279,6 @@ export function clearAdminSession(preserveScheduleCache = false) {
   clearReadCache(preserveScheduleCache);
 }
 
-export async function checkBackendConnection() {
-  return request<ApiEnvelope<{ service: string; status: string }>>("", { method: "GET" });
-}
-
 export async function loginAdmin(username: string, password: string): Promise<LoginResult> {
   const envelope = await request<ApiEnvelope<{
     success: boolean;
@@ -454,22 +451,6 @@ export async function listBackendRecords(
   );
 }
 
-export async function listDashboardTracking(division: "CPD" | "P&G", forceRefresh = false): Promise<RecordItem[]> {
-  const session = requireSession();
-  return readThroughCache<RecordItem[]>(
-    `tracking:${session.username}:${division}`,
-    async () => {
-      const result = await callBackend<unknown>("adminListDashboardTracking", {
-        token: session.token,
-        division
-      });
-      return normalizeRecordList(result, "dashboard tracking");
-    },
-    forceRefresh,
-    result => normalizeRecordList(result, "dashboard tracking")
-  );
-}
-
 export async function listAdminAccounts(forceRefresh = false): Promise<BackendAdminAccount[]> {
   const session = requireSession();
   return readThroughCache<BackendAdminAccount[]>(
@@ -508,11 +489,6 @@ export async function deleteAdminLibraryItem(item: { id: string; rowNumber: numb
   await callBackend("adminDeleteLibrary", { token: session.token, item }, true);
 }
 
-export async function createAdminAccount(username: string, password: string): Promise<void> {
-  const session = requireSession();
-  await callBackend("adminCreateUser", { token: session.token, username, password }, true);
-}
-
 export async function saveAdminAccountRecord(account: AdminAccountDraft): Promise<boolean> {
   const session = requireSession();
   const result = await callBackend<{ success: boolean; sessionInvalidated: boolean }>(
@@ -545,15 +521,6 @@ export async function setAdminAccountActive(username: string, active: boolean): 
   await callBackend("adminSetUserActive", { token: session.token, username, active }, true);
 }
 
-export async function saveDashboardTracking(record: RecordItem, division: "CPD" | "P&G"): Promise<void> {
-  const session = requireSession();
-  await callBackend("adminSaveDashboardTracking", {
-    token: session.token,
-    division,
-    record: { rowNumber: record.rowNumber, version: record.version, values: record.values }
-  }, true);
-}
-
 export async function saveBackendRecord(
   module: ModuleKey,
   values: Record<string, string>,
@@ -574,29 +541,6 @@ export async function saveBackendRecord(
       values
     }
   }, true);
-}
-
-export async function saveBackendScheduleBatch(
-  records: Array<{ record: RecordItem; values: Record<string, string> }>,
-  division: "CPD" | "P&G"
-) {
-  const session = requireSession();
-  const result = await callBackend<{
-    results: Array<{ sourceId: string; rowNumber: number; success: boolean; error?: string }>;
-  }>("adminSaveScheduleRecords", {
-    token: session.token,
-    division,
-    records: records.map(({ record, values }) => ({
-      rowNumber: record.rowNumber,
-      sourceId: record.sourceId,
-      version: record.version,
-      values
-    }))
-  });
-  if (!Array.isArray(result.results) || result.results.length !== records.length) {
-    throw new Error("Apps Script trả kết quả upload batch không đầy đủ.");
-  }
-  return result.results;
 }
 
 export async function saveBackendDataBatch(
@@ -666,11 +610,21 @@ async function callBackend<T>(
   payload: Record<string, unknown>,
   allowMissingData = false
 ): Promise<T | void> {
-  const envelope = await request<ApiEnvelope<T>>("", {
-    method: "POST",
-    body: JSON.stringify({ action, payload })
-  });
-  if (!envelope.success) throw new Error(envelope.error || "Apps Script request thất bại.");
+  let envelope: ApiEnvelope<T>;
+  try {
+    envelope = await request<ApiEnvelope<T>>("", {
+      method: "POST",
+      body: JSON.stringify({ action, payload })
+    });
+  } catch (error) {
+    if (error instanceof Error) notifyIfAdminSessionExpired(error.message);
+    throw error;
+  }
+  if (!envelope.success) {
+    const message = envelope.error || "Apps Script request thất bại.";
+    notifyIfAdminSessionExpired(message);
+    throw new Error(message);
+  }
   if (!("data" in envelope) || envelope.data === undefined) {
     if (!allowMissingData) throw new Error("Apps Script trả phản hồi không đầy đủ.");
     invalidateAfterMutation(action, payload);
@@ -678,6 +632,16 @@ async function callBackend<T>(
   }
   invalidateAfterMutation(action, payload);
   return envelope.data;
+}
+
+function notifyIfAdminSessionExpired(message: string) {
+  if (!/phiên đăng nhập (?:đã )?(?:hết hạn|không hợp lệ)|tài khoản đã bị khóa hoặc thay đổi quyền|vui lòng đăng nhập lại/i.test(message)) {
+    return;
+  }
+  clearAdminSession(true);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(ADMIN_SESSION_EXPIRED_EVENT, { detail: message }));
+  }
 }
 
 export function peekReadCache<T>(key: string): T | undefined {
@@ -856,25 +820,21 @@ function invalidateAfterMutation(action: string, payload: Record<string, unknown
   const libraryPrefix = `library:${session.username}`;
   const division = payload.division === "CPD" || payload.division === "P&G" ? payload.division : "";
   const divisionRecordsPrefix = `records:${session.username}:${division}:`;
-  const trackingKey = `tracking:${session.username}:${division}`;
   if (/^admin(?:CreateUser|SaveUser|DeleteUser|SetUserActive|UpdateOwnProfile)$/.test(action)) {
     invalidateReadCache(key => key === accountPrefix);
   } else if (action === "adminSaveLibrary" || action === "adminDeleteLibrary") {
     invalidateReadCache(key => key === libraryPrefix);
-  } else if (action === "adminSaveDashboardTracking") {
-    invalidateReadCache(key => key === trackingKey);
   } else if (action === "adminSaveRecord" || action === "adminDeleteRecord") {
     const recordKey = `${divisionRecordsPrefix}${String(payload.section || "")}:${String(payload.hostGroup || "")}`;
     invalidateReadCache(key =>
       key === recordKey ||
-      (payload.section === "schedules" && key.startsWith(`${recordKey}:`)) ||
-      (payload.section === "schedules" && key === trackingKey)
+      (payload.section === "schedules" && key.startsWith(`${recordKey}:`))
     );
   } else if (action === "adminSaveScheduleRecords") {
     const scheduleCachePrefix = `${divisionRecordsPrefix}schedules:ECO ID`;
-    invalidateReadCache(key => key.startsWith(scheduleCachePrefix) || key === trackingKey);
+    invalidateReadCache(key => key.startsWith(scheduleCachePrefix));
   } else if (action === "adminSaveDataBatch") {
-    invalidateReadCache(key => key.startsWith(divisionRecordsPrefix) || key === trackingKey);
+    invalidateReadCache(key => key.startsWith(divisionRecordsPrefix));
   } else {
     clearReadCache();
   }
@@ -896,7 +856,11 @@ function clearReadCache(preserveScheduleCache = false) {
 
 function requireSession() {
   const session = getAdminSession();
-  if (!session) throw new Error("Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại.");
+  if (!session) {
+    const message = "Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại.";
+    notifyIfAdminSessionExpired(message);
+    throw new Error(message);
+  }
   return session;
 }
 
