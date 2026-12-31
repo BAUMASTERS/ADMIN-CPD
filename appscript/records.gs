@@ -937,6 +937,14 @@ function prepareScheduleRecordUpdate_(record, division, sourceById, hostDirector
   Object.keys(columnIndexes).forEach(key => {
     currentValues[key] = currentRow[columnIndexes[key]] || '';
   });
+  const rawDate = sheet.getRange(rowNumber, columnIndexes.date + 1).getValue();
+  const scheduleTimeZone = sheet.getParent().getSpreadsheetTimeZone();
+  currentValues.date = scheduleRecordDateKey_(
+    currentRow[columnIndexes.date],
+    rawDate,
+    values.date,
+    scheduleTimeZone
+  ) || currentValues.date;
   validateRecordUpdate_(
     values,
     currentValues,
